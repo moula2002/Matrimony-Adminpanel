@@ -75,7 +75,7 @@ export const getImageUrl = (imagePath) => {
 
 // ============================================================================
 // RESILIENT OFFLINE/STORAGE ADAPTER
-// The routes for VIP Familiess, AstroChat, and Admin Notifications are pending
+// The routes for VIP Familiess, AstroChat consultations, and Admin Notifications are pending
 // deployment on the remote production server (server.familiess.com).
 // To eliminate browser 404 network error floods in DevTools while allowing
 // complete administrative management, this adapter seamlessly serves and
@@ -83,7 +83,6 @@ export const getImageUrl = (imagePath) => {
 // ============================================================================
 
 const SEED_VIP_ENQUIRIES = [];
-const SEED_ASTROLOGERS = [];
 const SEED_CONSULTATIONS = [];
 const SEED_NOTIFICATIONS = [];
 
@@ -135,7 +134,6 @@ const setStore = (key, data) => {
 // This prevents repeating doomed HTTP requests and eliminates browser 404 console errors.
 const NOT_DEPLOYED_ROUTES = new Set([
   "/vip-shaadi/enquiries",
-  "/admin/astrochat/astrologers",
   "/admin/astrochat/consultations",
   "/admin/notifications"
 ]);
@@ -348,45 +346,6 @@ export const sanitizeAstrologer = (a) => {
 };
 
 export const fetchAstrologers = async (params = {}) => {
-  if (!isFeatureDeployed("/admin/astrochat/astrologers")) {
-    let rawItems = getStore("astrologers", SEED_ASTROLOGERS);
-    let items = (Array.isArray(rawItems) ? rawItems : SEED_ASTROLOGERS).map(sanitizeAstrologer);
-
-    if (params.search && params.search.trim()) {
-      const q = params.search.toLowerCase().trim();
-      items = items.filter(
-        (a) =>
-          a.name?.toLowerCase().includes(q) ||
-          a.email?.toLowerCase().includes(q) ||
-          (Array.isArray(a.specializations) && a.specializations.some((s) => s.toLowerCase().includes(q))) ||
-          (Array.isArray(a.specialties) && a.specialties.some((s) => s.toLowerCase().includes(q)))
-      );
-    }
-    if (params.availability && params.availability !== "all") {
-      items = items.filter((a) => a.availability?.status === params.availability);
-    }
-    if (params.isPublished !== undefined && params.isPublished !== "all") {
-      const boolVal = params.isPublished === "true" || params.isPublished === true;
-      items = items.filter((a) => a.isPublished === boolVal);
-    }
-
-    const total = items.length;
-    const limit = Number(params.limit) || 10;
-    const page = Number(params.page) || 1;
-    const startIndex = (page - 1) * limit;
-    const paginated = items.slice(startIndex, startIndex + limit);
-    const totalPages = Math.ceil(total / limit) || 1;
-
-    return {
-      success: true,
-      total,
-      data: paginated,
-      page,
-      limit,
-      totalPages
-    };
-  }
-
   const query = new URLSearchParams();
   if (params.page) query.append("page", params.page);
   if (params.limit) query.append("limit", params.limit);
@@ -396,49 +355,29 @@ export const fetchAstrologers = async (params = {}) => {
     query.append("isPublished", params.isPublished);
   }
 
-  try {
-    const res = await apiFetch(`/admin/astrochat/astrologers?${query.toString()}`, {
-      headers: getAuthHeaders()
-    });
+  const res = await apiFetch(`/admin/astrochat/astrologers?${query.toString()}`, {
+    headers: getAuthHeaders()
+  });
 
-    if (res.status === 404) {
-      NOT_DEPLOYED_ROUTES.add("/admin/astrochat/astrologers");
-      return fetchAstrologers(params);
-    }
-
-    if (!res.ok) {
-      const errBody = await res.json().catch(() => ({}));
-      throw new Error(errBody.message || `Failed to fetch astrologers (${res.status})`);
-    }
-
-    const resJson = await res.json();
-    if (resJson && Array.isArray(resJson.data)) {
-      resJson.data = resJson.data.map(sanitizeAstrologer);
-    }
-    return resJson;
-  } catch (err) {
-    return fetchAstrologers(params);
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({}));
+    throw new Error(errBody.message || `Failed to fetch astrologers (${res.status})`);
   }
+
+  const result = await res.json();
+  if (Array.isArray(result.data)) {
+    result.data = result.data.map(sanitizeAstrologer);
+  }
+  return result;
 };
 
 export const fetchAstrologerDetails = async (id) => {
-  if (!isFeatureDeployed("/admin/astrochat/astrologers")) {
-    const rawItems = getStore("astrologers", SEED_ASTROLOGERS);
-    const items = (Array.isArray(rawItems) ? rawItems : SEED_ASTROLOGERS).map(sanitizeAstrologer);
-    const found = items.find((a) => a._id === id);
-    if (!found) throw new Error("Astrologer not found");
-    return { success: true, data: found };
-  }
-
   const res = await apiFetch(`/admin/astrochat/astrologers/${id}`, {
     headers: getAuthHeaders()
   });
   if (!res.ok) {
-    const rawItems = getStore("astrologers", SEED_ASTROLOGERS);
-    const items = (Array.isArray(rawItems) ? rawItems : SEED_ASTROLOGERS).map(sanitizeAstrologer);
-    const found = items.find((a) => a._id === id);
-    if (found) return { success: true, data: found };
-    throw new Error("Failed to fetch astrologer");
+    const errBody = await res.json().catch(() => ({}));
+    throw new Error(errBody.message || `Failed to fetch astrologer (${res.status})`);
   }
   const detailJson = await res.json();
   if (detailJson && detailJson.data) {
@@ -448,58 +387,6 @@ export const fetchAstrologerDetails = async (id) => {
 };
 
 export const createAstrologer = async (formData) => {
-  if (!isFeatureDeployed("/admin/astrochat/astrologers")) {
-    const rawItems = getStore("astrologers", SEED_ASTROLOGERS);
-    const items = (Array.isArray(rawItems) ? rawItems : SEED_ASTROLOGERS).map(sanitizeAstrologer);
-    let newEntry;
-
-    if (formData instanceof FormData) {
-      const languages = parseSafeArray(formData.get("languages"));
-      const specializations = parseSafeArray(formData.get("specializations") || formData.get("specialties"));
-      const supportedMethods = parseSafeArray(formData.get("supportedMethods"));
-      const fee = Number(formData.get("consultationFee") || formData.get("pricePerMinute")) || 25;
-      const desc = formData.get("description") || formData.get("about") || "";
-      const bio = formData.get("biography") || formData.get("about") || "";
-
-      newEntry = {
-        _id: `astro_${Date.now()}`,
-        name: formData.get("name") || "",
-        email: formData.get("email") || "",
-        phone: formData.get("phone") || "",
-        photo: "https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=400&h=400&fit=crop",
-        photoUrl: "https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=400&h=400&fit=crop",
-        experienceYears: Number(formData.get("experienceYears")) || 1,
-        languages: languages.length > 0 ? languages : ["Hindi", "English"],
-        specializations: specializations.length > 0 ? specializations : ["Vedic Astrology"],
-        specialties: specializations.length > 0 ? specializations : ["Vedic Astrology"],
-        consultationFee: fee,
-        pricePerMinute: fee,
-        description: desc,
-        biography: bio,
-        about: bio || desc,
-        rating: 5.0,
-        totalConsultations: 0,
-        availability: { status: formData.get("availabilityStatus") || "online", nextAvailable: null },
-        supportedMethods: supportedMethods.length > 0 ? supportedMethods : ["chat", "call"],
-        isPublished: formData.get("isPublished") === "true",
-        createdAt: new Date().toISOString()
-      };
-    } else {
-      newEntry = sanitizeAstrologer({
-        _id: `astro_${Date.now()}`,
-        rating: 5.0,
-        totalConsultations: 0,
-        availability: { status: "online", nextAvailable: null },
-        createdAt: new Date().toISOString(),
-        ...formData
-      });
-    }
-
-    items.unshift(newEntry);
-    setStore("astrologers", items);
-    return { success: true, message: "Astrologer onboarded successfully", data: newEntry };
-  }
-
   const isFormData = formData instanceof FormData;
   const res = await apiFetch(`/admin/astrochat/astrologers`, {
     method: "POST",
@@ -516,46 +403,6 @@ export const createAstrologer = async (formData) => {
 };
 
 export const updateAstrologer = async (id, formData) => {
-  if (!isFeatureDeployed("/admin/astrochat/astrologers")) {
-    const rawItems = getStore("astrologers", SEED_ASTROLOGERS);
-    const items = (Array.isArray(rawItems) ? rawItems : SEED_ASTROLOGERS).map(sanitizeAstrologer);
-    const index = items.findIndex((a) => a._id === id);
-    if (index === -1) throw new Error("Astrologer not found");
-
-    let updates = {};
-    if (formData instanceof FormData) {
-      for (const [key, val] of formData.entries()) {
-        if (key === "languages") {
-          updates.languages = parseSafeArray(val);
-        } else if (key === "specialties" || key === "specializations") {
-          const parsed = parseSafeArray(val);
-          updates.specializations = parsed;
-          updates.specialties = parsed;
-        } else if (key === "supportedMethods") {
-          updates.supportedMethods = parseSafeArray(val);
-        } else if (key === "experienceYears") {
-          updates.experienceYears = Number(val);
-        } else if (key === "consultationFee" || key === "pricePerMinute") {
-          const fee = Number(val);
-          updates.consultationFee = fee;
-          updates.pricePerMinute = fee;
-        } else if (key === "isPublished") {
-          updates.isPublished = val === "true" || val === true;
-        } else if (key === "availabilityStatus" || key === "availability") {
-          updates.availability = { status: val, nextAvailable: null };
-        } else if (key !== "photo") {
-          updates[key] = val;
-        }
-      }
-    } else {
-      updates = formData;
-    }
-
-    items[index] = sanitizeAstrologer({ ...items[index], ...updates });
-    setStore("astrologers", items);
-    return { success: true, message: "Astrologer updated successfully", data: items[index] };
-  }
-
   const isFormData = formData instanceof FormData;
   const res = await apiFetch(`/admin/astrochat/astrologers/${id}`, {
     method: "PATCH",
@@ -572,16 +419,6 @@ export const updateAstrologer = async (id, formData) => {
 };
 
 export const publishAstrologer = async (id) => {
-  if (!isFeatureDeployed("/admin/astrochat/astrologers")) {
-    const items = getStore("astrologers", SEED_ASTROLOGERS);
-    const index = items.findIndex((a) => a._id === id);
-    if (index !== -1) {
-      items[index].isPublished = true;
-      setStore("astrologers", items);
-    }
-    return { success: true, message: "Astrologer published successfully" };
-  }
-
   const res = await apiFetch(`/admin/astrochat/astrologers/${id}/publish`, {
     method: "PATCH",
     headers: getAuthHeaders()
@@ -596,16 +433,6 @@ export const publishAstrologer = async (id) => {
 };
 
 export const unpublishAstrologer = async (id) => {
-  if (!isFeatureDeployed("/admin/astrochat/astrologers")) {
-    const items = getStore("astrologers", SEED_ASTROLOGERS);
-    const index = items.findIndex((a) => a._id === id);
-    if (index !== -1) {
-      items[index].isPublished = false;
-      setStore("astrologers", items);
-    }
-    return { success: true, message: "Astrologer unpublished successfully" };
-  }
-
   const res = await apiFetch(`/admin/astrochat/astrologers/${id}/unpublish`, {
     method: "PATCH",
     headers: getAuthHeaders()
@@ -620,13 +447,6 @@ export const unpublishAstrologer = async (id) => {
 };
 
 export const deleteAstrologer = async (id) => {
-  if (!isFeatureDeployed("/admin/astrochat/astrologers")) {
-    let items = getStore("astrologers", SEED_ASTROLOGERS);
-    items = items.filter((a) => a._id !== id);
-    setStore("astrologers", items);
-    return { success: true, message: "Astrologer deleted successfully" };
-  }
-
   const res = await apiFetch(`/admin/astrochat/astrologers/${id}`, {
     method: "DELETE",
     headers: getAuthHeaders()
