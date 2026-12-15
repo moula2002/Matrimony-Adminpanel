@@ -502,11 +502,14 @@ export default function SubscriptionsPage() {
                 <div className="space-y-1.5">
                   <label className="text-[10px] font-bold uppercase tracking-wider text-slate-600">Matches</label>
                   <input
-                    type="number"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={5}
+                    pattern="[0-9]{1,5}"
                     required
                     placeholder="10"
                     value={matchesPerDay}
-                    onChange={(e) => setMatchesPerDay(e.target.value)}
+                    onChange={(e) => setMatchesPerDay(e.target.value.replace(/[^0-9]/g, ""))}
                     className="w-full rounded-xl border border-slate-300 bg-white/50 px-3.5 py-2 text-xs text-slate-900 focus:border-purple-500 focus:outline-none"
                   />
                   <span className="text-[10px] text-slate-500">(Use 9999 for unlimited)</span>
@@ -516,11 +519,14 @@ export default function SubscriptionsPage() {
                 <div className="space-y-1.5">
                   <label className="text-[10px] font-bold uppercase tracking-wider text-slate-600">Contacts</label>
                   <input
-                    type="number"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={5}
+                    pattern="[0-9]{1,5}"
                     required
                     placeholder="10"
                     value={viewProfilesPerDay}
-                    onChange={(e) => setViewProfilesPerDay(e.target.value)}
+                    onChange={(e) => setViewProfilesPerDay(e.target.value.replace(/[^0-9]/g, ""))}
                     className="w-full rounded-xl border border-slate-300 bg-white/50 px-3.5 py-2 text-xs text-slate-900 focus:border-purple-500 focus:outline-none"
                   />
                   <span className="text-[10px] text-slate-500">(Use 9999 for unlimited)</span>
