@@ -13,6 +13,7 @@ import PaymentsPage from "./pages/payments/PaymentsPage";
 import SettingsPage from "./pages/settings/SettingsPage";
 import ImageApprovalsPage from "./pages/image-approvals/ImageApprovalsPage";
 import BioApprovalsPage from "./pages/bio-approvals/BioApprovalsPage";
+import InstitutionApprovalsPage from "./pages/institution-approvals/InstitutionApprovalsPage";
 import BannerPage from "./pages/banner/BannerPage";
 import ReferralsPage from "./pages/referrals/ReferralsPage";
 import VipShaadiPage from "./pages/vip-shaadi/VipShaadiPage";
@@ -67,6 +68,7 @@ function App() {
           <Route path="/approvals" element={<ApprovalsPage />} />
           <Route path="/image-approvals" element={<ImageApprovalsPage />} />
           <Route path="/bio-approvals" element={<BioApprovalsPage />} />
+          <Route path="/institution-approvals" element={<InstitutionApprovalsPage />} />
           <Route path="/content" element={<ContentManagerPage />} />
           <Route path="/active-subscriptions" element={<ActiveSubscriptionsPage />} />
           <Route path="/payments" element={<PaymentsPage />} />

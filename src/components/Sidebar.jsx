@@ -110,6 +110,7 @@ export default function Sidebar() {
     { name: "Pending Approvals", href: "/approvals", icon: CheckSquare },
     { name: "Image Verification", href: "/image-approvals", icon: Image },
     { name: "Bio Verification", href: "/bio-approvals", icon: FileText },
+    { name: "Institution Approvals", href: "/institution-approvals", icon: CheckSquare },
     { name: "Subscription Plans", href: "/subscriptions", icon: CreditCard },
     { name: "Active Subscriptions", href: "/active-subscriptions", icon: BadgePercent },
     { name: "Payments", href: "/payments", icon: Wallet },
