@@ -78,12 +78,10 @@ export default function SubscriptionsPage() {
   const [loadingEdit, setLoadingEdit] = useState(false);
   const [editError, setEditError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [inlinePrice, setInlinePrice] = useState("");
   const [notification, setNotification] = useState(null);
   const editRequest = useRef(null);
 
-  const editingId = editTarget?.mode === "plan" ? editTarget.id : null;
-  const inlineEditingId = editTarget?.mode === "price" ? editTarget.id : null;
+  const editingId = editTarget?.id ?? null;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -117,23 +115,21 @@ export default function SubscriptionsPage() {
     setLoadingEdit(false);
     setEditError("");
     setForm(newPlan);
-    setInlinePrice("");
   };
 
-  const handleEditClick = async (plan, mode) => {
+  const handleEditClick = async (plan) => {
     handleCancel();
     const controller = new AbortController();
     editRequest.current = controller;
-    setEditTarget({ id: plan._id, name: plan.name, mode });
+    setEditTarget({ id: plan._id, name: plan.name });
     setLoadingEdit(true);
 
     try {
       const latest = (await readPlans(controller.signal)).find((item) => item._id === plan._id);
       if (controller.signal.aborted) return;
       if (!latest) throw new Error("This plan no longer exists.");
-      setEditTarget({ id: latest._id, name: latest.name, mode });
-      if (mode === "price") setInlinePrice(String(latest.price ?? ""));
-      else setForm(planFormValues(latest));
+      setEditTarget({ id: latest._id, name: latest.name });
+      setForm(planFormValues(latest));
     } catch (err) {
       if (!controller.signal.aborted) setEditError(err.message);
     } finally {
@@ -157,15 +153,9 @@ export default function SubscriptionsPage() {
     }
   };
 
-  const handleInlineSubmit = async (event) => {
-    event.preventDefault();
-    if (saving || loadingEdit || editError || !inlineEditingId) return;
-    await persistPlan(inlineEditingId, { price: Number(inlinePrice) });
-  };
-
   const handleSubmit = async (event) => {
     event.preventDefault();
-    if (saving || loadingEdit || editError || inlineEditingId) return;
+    if (saving || loadingEdit || editError) return;
     await persistPlan(editingId, {
       ...form,
       price: Number(form.price),
@@ -329,7 +319,7 @@ export default function SubscriptionsPage() {
                       {/* Actions */}
                       <div className="mt-8 pt-4 border-t border-slate-200 flex items-center justify-end gap-2">
                         <button
-                          onClick={() => handleEditClick(plan, "plan")}
+                          onClick={() => handleEditClick(plan)}
                           disabled={saving || (editingId === plan._id && !editError)}
                           aria-current={editingId === plan._id ? "true" : undefined}
                           className={`flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all ${editingId === plan._id
@@ -339,109 +329,6 @@ export default function SubscriptionsPage() {
                         >
                           <Edit className="h-3.5 w-3.5" />
                           {editingId === plan._id ? "Editing" : "Edit"}
-                        </button>
-                        <button
-                          onClick={() => deletePlan(plan._id)}
-                          disabled={saving}
-                          className="flex items-center gap-1 text-xs font-semibold rounded-lg bg-red-500/10 border border-red-500/20 px-3 py-1.5 text-red-400 hover:text-red-300 hover:bg-red-500/25 transition-all"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                          Delete
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Add-ons / Single Purchase Models */}
-            <div className="space-y-6">
-              <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-                <Plus className="h-5 w-5 text-purple-500" />
-                Add-ons & Replenishments
-              </h2>
-              {plans.filter(p => p.durationDays === 0).length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-slate-300 p-12 text-center text-slate-500">
-                  No add-on models configured.
-                </div>
-              ) : (
-                <div className="grid gap-6 sm:grid-cols-2">
-                  {plans.filter(p => p.durationDays === 0).map((plan) => (
-                    <div
-                      key={plan._id}
-                      className={`relative rounded-2xl bg-slate-200 border p-6 flex flex-col justify-between transition-all duration-300 hover:border-slate-400 ${plan.isActive ? "border-slate-200" : "border-slate-200 opacity-60"
-                        }`}
-                    >
-                      <div>
-                        <div className="flex items-start justify-between">
-                          <h3 className="font-extrabold text-lg text-slate-900">{plan.name}</h3>
-                          <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${plan.isActive
-                            ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
-                            : "bg-slate-300 text-slate-600 border border-slate-400"
-                            }`}>
-                            {plan.isActive ? "Active" : "Disabled"}
-                          </span>
-                        </div>
-
-                        {/* Price */}
-                        <div className="mt-4 flex items-baseline gap-1 text-slate-900">
-                          {inlineEditingId === plan._id ? (
-                            <form onSubmit={handleInlineSubmit} className="mt-2 space-y-2">
-                              <p className="text-sm font-semibold text-slate-900">Editing: {editTarget.name}</p>
-                              {loadingEdit && <p role="status" className="text-xs text-slate-600">Loading saved price…</p>}
-                              {editError && <p role="alert" className="text-xs text-red-700">{editError}</p>}
-                              <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-xl font-bold">₹</span>
-                              <input
-                                type="number"
-                                value={inlinePrice}
-                                onChange={(e) => setInlinePrice(e.target.value)}
-                                aria-label="Plan price"
-                                disabled={saving || loadingEdit || Boolean(editError)}
-                                className="w-24 rounded-lg border border-slate-300 px-2 py-1.5 text-lg font-bold"
-                                autoFocus
-                                required
-                              />
-                              <button
-                                type="submit"
-                                disabled={saving || loadingEdit || Boolean(editError)}
-                                className="rounded-lg bg-emerald-500 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-600 disabled:opacity-50"
-                              >
-                                {saving ? "Saving…" : "Save"}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={handleCancel}
-                                disabled={saving}
-                                className="rounded-lg bg-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-400"
-                              >
-                                Cancel Editing
-                              </button>
-                              </div>
-                            </form>
-                          ) : (
-                            <>
-                              <span className="text-3xl font-extrabold">₹{plan.price.toLocaleString("en-IN")}</span>
-                              <span className="text-xs text-slate-600 font-medium">/ One-time</span>
-                            </>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Actions */}
-                      <div className="mt-8 pt-4 border-t border-slate-200 flex items-center justify-end gap-2">
-                        <button
-                          onClick={() => handleEditClick(plan, "price")}
-                          disabled={saving || (inlineEditingId === plan._id && !editError)}
-                          aria-current={inlineEditingId === plan._id ? "true" : undefined}
-                          className={`flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all ${inlineEditingId === plan._id
-                            ? "border-blue-600 bg-blue-600 text-white"
-                            : "border-slate-300 bg-white text-slate-700 hover:bg-slate-200 hover:text-slate-900"
-                            }`}
-                        >
-                          <Edit className="h-3.5 w-3.5" />
-                          {inlineEditingId === plan._id ? "Editing" : "Edit Price"}
                         </button>
                         <button
                           onClick={() => deletePlan(plan._id)}
@@ -474,7 +361,7 @@ export default function SubscriptionsPage() {
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-4">
-              <fieldset className="min-w-0 space-y-4" disabled={saving || loadingEdit || Boolean(editError) || Boolean(inlineEditingId)}>
+              <fieldset className="min-w-0 space-y-4" disabled={saving || loadingEdit || Boolean(editError)}>
               {/* Plan Name */}
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-slate-600">Plan Title</label>
@@ -659,10 +546,10 @@ export default function SubscriptionsPage() {
                 )}
                 <button
                   type="submit"
-                  disabled={saving || loadingEdit || Boolean(editError) || Boolean(inlineEditingId)}
+                  disabled={saving || loadingEdit || Boolean(editError)}
                   className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 py-2.5 text-sm font-semibold text-white hover:from-purple-700 hover:to-indigo-700 transition-all disabled:opacity-50"
                 >
-                  {saving && !inlineEditingId ? (
+                  {saving ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
                   ) : editingId ? (
                     "Save Changes"
