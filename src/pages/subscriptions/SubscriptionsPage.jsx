@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Plus,
   Trash2,
@@ -15,162 +15,164 @@ import {
   Heart
 } from "lucide-react";
 
+import { apiFetch, getAuthHeaders } from "../../utils/api";
 
+const plansEndpoint = "/admin/plans";
+const newPlan = {
+  name: "",
+  price: "",
+  durationDays: "",
+  matchesPerDay: "10",
+  viewProfilesPerDay: "10",
+  directMessaging: false,
+  videoCalling: false,
+  voiceCalling: false,
+  managedByUs: false,
+  isActive: true,
+};
+
+function planFormValues(plan) {
+  return {
+    name: plan.name ?? newPlan.name,
+    price: String(plan.price ?? newPlan.price),
+    durationDays: String(plan.durationDays ?? newPlan.durationDays),
+    matchesPerDay: String(plan.matchesPerDay ?? newPlan.matchesPerDay),
+    viewProfilesPerDay: String(plan.viewProfilesPerDay ?? newPlan.viewProfilesPerDay),
+    directMessaging: plan.directMessaging ?? newPlan.directMessaging,
+    videoCalling: plan.videoCalling ?? newPlan.videoCalling,
+    voiceCalling: plan.voiceCalling ?? newPlan.voiceCalling,
+    managedByUs: plan.managedByUs ?? newPlan.managedByUs,
+    isActive: plan.isActive ?? newPlan.isActive,
+  };
+}
+
+async function readPlans(signal) {
+  const response = await apiFetch(plansEndpoint, {
+    headers: getAuthHeaders(),
+    cache: "no-store",
+    signal,
+  });
+  if (!response.ok) throw new Error("Failed to load subscription plans.");
+  return response.json();
+}
+
+async function savePlan(id, data) {
+  const response = await apiFetch(id ? plansEndpoint + "/" + id : plansEndpoint, {
+    method: id ? "PUT" : "POST",
+    headers: getAuthHeaders(),
+    body: JSON.stringify(data),
+  });
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(error.message || "Failed to save the subscription plan.");
+  }
+  return response.json();
+}
 
 export default function SubscriptionsPage() {
   const [plans, setPlans] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-
-  // Form states
-  const [editingId, setEditingId] = useState(null);
-  const [name, setName] = useState("");
-  const [price, setPrice] = useState("");
-  const [durationDays, setDurationDays] = useState("");
-  const [matchesPerDay, setMatchesPerDay] = useState("10");
-  const [directMessaging, setDirectMessaging] = useState(false);
-  const [videoCalling, setVideoCalling] = useState(false);
-  const [voiceCalling, setVoiceCalling] = useState(false);
-  const [managedByUs, setManagedByUs] = useState(false);
-  const [viewProfilesPerDay, setViewProfilesPerDay] = useState("10");
-  const [isActive, setIsActive] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
-
-  // Inline edit state
-  const [inlineEditingId, setInlineEditingId] = useState(null);
+  const [form, setForm] = useState(newPlan);
+  const [editTarget, setEditTarget] = useState(null);
+  const [loadingEdit, setLoadingEdit] = useState(false);
+  const [editError, setEditError] = useState("");
+  const [saving, setSaving] = useState(false);
   const [inlinePrice, setInlinePrice] = useState("");
-  const [inlineSubmitting, setInlineSubmitting] = useState(false);
+  const [notification, setNotification] = useState(null);
+  const editRequest = useRef(null);
 
-  const handleInlineSubmit = async (e, plan) => {
-    e.preventDefault();
-    setInlineSubmitting(true);
-    try {
-      const token = localStorage.getItem("adminToken");
-      const url = `https://server.familiess.com/api/admin/plans/${plan._id}`;
-      const planData = {
-        ...plan,
-        price: parseFloat(inlinePrice)
-      };
-      const res = await fetch(url, {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(planData),
-      });
-      if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.message || "Operation failed");
-      }
-      setInlineEditingId(null);
-      fetchPlans();
-    } catch (err) {
-      alert(err.message);
-    } finally {
-      setInlineSubmitting(false);
-    }
-  };
-
-  const fetchPlans = async () => {
-    try {
-      const token = localStorage.getItem("adminToken");
-      const res = await fetch("https://server.familiess.com/api/admin/plans", {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
-
-      if (!res.ok) {
-        throw new Error("Failed to load subscription plans");
-      }
-
-      const data = await res.json();
-      setPlans(data);
-    } catch (err) {
-      setError(err.message || "An error occurred");
-    } finally {
-      setLoading(false);
-    }
-  };
+  const editingId = editTarget?.mode === "plan" ? editTarget.id : null;
+  const inlineEditingId = editTarget?.mode === "price" ? editTarget.id : null;
 
   useEffect(() => {
-    fetchPlans();
+    const controller = new AbortController();
+    readPlans(controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted) setPlans(data);
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted) setError(err.message || "An error occurred");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => {
+      controller.abort();
+      editRequest.current?.abort();
+    };
   }, []);
 
-  const handleEditClick = (plan) => {
-    setEditingId(plan._id);
-    setName(plan.name);
-    setPrice(plan.price.toString());
-    setDurationDays(plan.durationDays.toString());
-    setMatchesPerDay(plan.matchesPerDay.toString());
-    setDirectMessaging(plan.directMessaging);
-    setVideoCalling(plan.videoCalling);
-    setVoiceCalling(plan.voiceCalling);
-    setManagedByUs(plan.managedByUs || false);
-    setViewProfilesPerDay(plan.viewProfilesPerDay.toString());
-    setIsActive(plan.isActive);
-  };
+  useEffect(() => {
+    if (!notification) return;
+    const timeout = setTimeout(() => setNotification(null), 4000);
+    return () => clearTimeout(timeout);
+  }, [notification]);
+
+  const updateField = (field, value) => setForm((current) => ({ ...current, [field]: value }));
 
   const handleCancel = () => {
-    setEditingId(null);
-    setName("");
-    setPrice("");
-    setDurationDays("");
-    setMatchesPerDay("10");
-    setDirectMessaging(false);
-    setVideoCalling(false);
-    setVoiceCalling(false);
-    setManagedByUs(false);
-    setViewProfilesPerDay("10");
-    setIsActive(true);
+    editRequest.current?.abort();
+    setEditTarget(null);
+    setLoadingEdit(false);
+    setEditError("");
+    setForm(newPlan);
+    setInlinePrice("");
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setSubmitting(true);
-
-    const planData = {
-      name,
-      price: parseFloat(price),
-      durationDays: parseInt(durationDays),
-      matchesPerDay: parseInt(matchesPerDay),
-      directMessaging,
-      videoCalling,
-      voiceCalling,
-      managedByUs,
-      viewProfilesPerDay: parseInt(viewProfilesPerDay),
-      isActive,
-    };
+  const handleEditClick = async (plan, mode) => {
+    handleCancel();
+    const controller = new AbortController();
+    editRequest.current = controller;
+    setEditTarget({ id: plan._id, name: plan.name, mode });
+    setLoadingEdit(true);
 
     try {
-      const token = localStorage.getItem("adminToken");
-      const url = editingId
-        ? `https://server.familiess.com/api/admin/plans/${editingId}`
-        : "https://server.familiess.com/api/admin/plans";
-      const method = editingId ? "PUT" : "POST";
+      const latest = (await readPlans(controller.signal)).find((item) => item._id === plan._id);
+      if (controller.signal.aborted) return;
+      if (!latest) throw new Error("This plan no longer exists.");
+      setEditTarget({ id: latest._id, name: latest.name, mode });
+      if (mode === "price") setInlinePrice(String(latest.price ?? ""));
+      else setForm(planFormValues(latest));
+    } catch (err) {
+      if (!controller.signal.aborted) setEditError(err.message);
+    } finally {
+      if (!controller.signal.aborted) setLoadingEdit(false);
+    }
+  };
 
-      const res = await fetch(url, {
-        method,
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(planData),
-      });
-
-      if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.message || "Operation failed");
-      }
-
+  const persistPlan = async (id, data) => {
+    const updating = Boolean(id);
+    setSaving(true);
+    try {
+      const saved = await savePlan(id, data);
+      setPlans((current) => [...current.filter((plan) => plan._id !== saved._id), saved]
+        .sort((first, second) => first.price - second.price));
       handleCancel();
-      fetchPlans();
+      setNotification({ text: updating ? "Plan updated successfully." : "Plan created successfully." });
     } catch (err) {
       alert(err.message);
     } finally {
-      setSubmitting(false);
+      setSaving(false);
     }
+  };
+
+  const handleInlineSubmit = async (event) => {
+    event.preventDefault();
+    if (saving || loadingEdit || editError || !inlineEditingId) return;
+    await persistPlan(inlineEditingId, { price: Number(inlinePrice) });
+  };
+
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    if (saving || loadingEdit || editError || inlineEditingId) return;
+    await persistPlan(editingId, {
+      ...form,
+      price: Number(form.price),
+      durationDays: Number(form.durationDays),
+      matchesPerDay: Number(form.matchesPerDay),
+      viewProfilesPerDay: Number(form.viewProfilesPerDay),
+    });
   };
 
   const deletePlan = async (id) => {
@@ -179,19 +181,16 @@ export default function SubscriptionsPage() {
     }
 
     try {
-      const token = localStorage.getItem("adminToken");
-      const res = await fetch(`https://server.familiess.com/api/admin/plans/${id}`, {
+      const res = await apiFetch(`${plansEndpoint}/${id}`, {
         method: "DELETE",
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
+        headers: getAuthHeaders(),
       });
 
       if (!res.ok) {
         throw new Error("Failed to delete plan");
       }
 
-      setPlans(plans.filter((p) => p._id !== id));
+      setPlans((current) => current.filter((plan) => plan._id !== id));
     } catch (err) {
       alert(err.message);
     }
@@ -199,6 +198,12 @@ export default function SubscriptionsPage() {
 
   return (
     <>
+      {notification && (
+        <div role="status" className="fixed top-6 right-6 z-[100] flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-4 py-3 text-white shadow-xl">
+          <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+          <span className="text-sm font-medium">{notification.text}</span>
+        </div>
+      )}
       <div className="mb-8">
         <h1 className="text-3xl font-bold tracking-tight text-slate-900">Subscription Tiers (INR)</h1>
         <p className="text-sm text-slate-600">Configure client premium billing levels and feature limits</p>
@@ -262,7 +267,7 @@ export default function SubscriptionsPage() {
                               <Heart className="h-3.5 w-3.5 text-purple-500" /> Matches:
                             </span>
                             <span className="font-bold text-slate-900">
-                              {plan.matchesPerDay >= 9999 ? "Unlimited" : plan.matchesPerDay}
+                              {plan.matchesPerDay >= 9999 ? "Unlimited" : plan.matchesPerDay ?? newPlan.matchesPerDay}
                             </span>
                           </div>
 
@@ -324,7 +329,8 @@ export default function SubscriptionsPage() {
                       {/* Actions */}
                       <div className="mt-8 pt-4 border-t border-slate-200 flex items-center justify-end gap-2">
                         <button
-                          onClick={() => handleEditClick(plan)}
+                          onClick={() => handleEditClick(plan, "plan")}
+                          disabled={saving}
                           className="flex items-center gap-1 text-xs font-semibold rounded-lg bg-white border border-slate-300 px-3 py-1.5 text-slate-700 hover:text-slate-900 hover:bg-slate-200 transition-all"
                         >
                           <Edit className="h-3.5 w-3.5" />
@@ -332,6 +338,7 @@ export default function SubscriptionsPage() {
                         </button>
                         <button
                           onClick={() => deletePlan(plan._id)}
+                          disabled={saving}
                           className="flex items-center gap-1 text-xs font-semibold rounded-lg bg-red-500/10 border border-red-500/20 px-3 py-1.5 text-red-400 hover:text-red-300 hover:bg-red-500/25 transition-all"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -376,30 +383,38 @@ export default function SubscriptionsPage() {
                         {/* Price */}
                         <div className="mt-4 flex items-baseline gap-1 text-slate-900">
                           {inlineEditingId === plan._id ? (
-                            <form onSubmit={(e) => handleInlineSubmit(e, plan)} className="flex items-center gap-2 mt-2">
+                            <form onSubmit={handleInlineSubmit} className="mt-2 space-y-2">
+                              <p className="text-sm font-semibold text-slate-900">Editing: {editTarget.name}</p>
+                              {loadingEdit && <p role="status" className="text-xs text-slate-600">Loading saved price…</p>}
+                              {editError && <p role="alert" className="text-xs text-red-700">{editError}</p>}
+                              <div className="flex flex-wrap items-center gap-2">
                               <span className="text-xl font-bold">₹</span>
                               <input
                                 type="number"
                                 value={inlinePrice}
                                 onChange={(e) => setInlinePrice(e.target.value)}
+                                aria-label="Plan price"
+                                disabled={saving || loadingEdit || Boolean(editError)}
                                 className="w-24 rounded-lg border border-slate-300 px-2 py-1.5 text-lg font-bold"
                                 autoFocus
                                 required
                               />
                               <button
                                 type="submit"
-                                disabled={inlineSubmitting}
+                                disabled={saving || loadingEdit || Boolean(editError)}
                                 className="rounded-lg bg-emerald-500 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-600 disabled:opacity-50"
                               >
-                                {inlineSubmitting ? "..." : "Save"}
+                                {saving ? "Saving…" : "Save"}
                               </button>
                               <button
                                 type="button"
-                                onClick={() => setInlineEditingId(null)}
+                                onClick={handleCancel}
+                                disabled={saving}
                                 className="rounded-lg bg-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-400"
                               >
-                                Cancel
+                                Cancel Editing
                               </button>
+                              </div>
                             </form>
                           ) : (
                             <>
@@ -414,10 +429,8 @@ export default function SubscriptionsPage() {
                       <div className="mt-8 pt-4 border-t border-slate-200 flex items-center justify-end gap-2">
                         {inlineEditingId !== plan._id && (
                           <button
-                            onClick={() => {
-                              setInlineEditingId(plan._id);
-                              setInlinePrice(plan.price.toString());
-                            }}
+                            onClick={() => handleEditClick(plan, "price")}
+                            disabled={saving}
                             className="flex items-center gap-1 text-xs font-semibold rounded-lg bg-white border border-slate-300 px-3 py-1.5 text-slate-700 hover:text-slate-900 hover:bg-slate-200 transition-all"
                           >
                             <Edit className="h-3.5 w-3.5" />
@@ -426,6 +439,7 @@ export default function SubscriptionsPage() {
                         )}
                         <button
                           onClick={() => deletePlan(plan._id)}
+                          disabled={saving}
                           className="flex items-center gap-1 text-xs font-semibold rounded-lg bg-red-500/10 border border-red-500/20 px-3 py-1.5 text-red-400 hover:text-red-300 hover:bg-red-500/25 transition-all"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -444,14 +458,17 @@ export default function SubscriptionsPage() {
           <div className="rounded-2xl bg-slate-200/70 border border-slate-200 p-6 h-fit space-y-6">
             <div>
               <h3 className="font-bold text-lg text-slate-900">
-                {editingId ? "Modify Pricing Plan" : "Create Pricing Plan"}
+                {editingId ? `Editing: ${editTarget.name}` : "Create Pricing Plan"}
               </h3>
               <p className="text-xs text-slate-600 mt-1">
                 Configure detailed rules toggled directly in the database
               </p>
+              {editingId && loadingEdit && <p role="status" className="mt-2 text-sm text-slate-600">Loading saved plan…</p>}
+              {editingId && editError && <p role="alert" className="mt-2 text-sm text-red-700">{editError}</p>}
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-4">
+              <fieldset className="min-w-0 space-y-4" disabled={saving || loadingEdit || Boolean(editError) || Boolean(inlineEditingId)}>
               {/* Plan Name */}
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-slate-600">Plan Title</label>
@@ -459,8 +476,8 @@ export default function SubscriptionsPage() {
                   type="text"
                   required
                   placeholder="e.g. Premium Gold"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  value={form.name}
+                  onChange={(e) => updateField("name", e.target.value)}
                   className="w-full rounded-xl border border-slate-300 bg-white/50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-purple-500 focus:outline-none"
                 />
               </div>
@@ -473,8 +490,8 @@ export default function SubscriptionsPage() {
                     type="number"
                     required
                     placeholder="1499"
-                    value={price}
-                    onChange={(e) => setPrice(e.target.value)}
+                    value={form.price}
+                    onChange={(e) => updateField("price", e.target.value)}
                     className="w-full rounded-xl border border-slate-300 bg-white/50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-purple-500 focus:outline-none"
                   />
                 </div>
@@ -488,8 +505,8 @@ export default function SubscriptionsPage() {
                       type="number"
                       required
                       placeholder="30"
-                      value={durationDays}
-                      onChange={(e) => setDurationDays(e.target.value)}
+                      value={form.durationDays}
+                      onChange={(e) => updateField("durationDays", e.target.value)}
                       className="w-full rounded-xl border border-slate-300 bg-white/50 pl-8 pr-3.5 py-2.5 text-sm text-slate-900 focus:border-purple-500 focus:outline-none"
                     />
                   </div>
@@ -508,8 +525,8 @@ export default function SubscriptionsPage() {
                     pattern="[0-9]{1,5}"
                     required
                     placeholder="10"
-                    value={matchesPerDay}
-                    onChange={(e) => setMatchesPerDay(e.target.value.replace(/[^0-9]/g, ""))}
+                    value={form.matchesPerDay}
+                    onChange={(e) => updateField("matchesPerDay", e.target.value.replace(/[^0-9]/g, ""))}
                     className="w-full rounded-xl border border-slate-300 bg-white/50 px-3.5 py-2 text-xs text-slate-900 focus:border-purple-500 focus:outline-none"
                   />
                   <span className="text-[10px] text-slate-500">(Use 9999 for unlimited)</span>
@@ -525,8 +542,8 @@ export default function SubscriptionsPage() {
                     pattern="[0-9]{1,5}"
                     required
                     placeholder="10"
-                    value={viewProfilesPerDay}
-                    onChange={(e) => setViewProfilesPerDay(e.target.value.replace(/[^0-9]/g, ""))}
+                    value={form.viewProfilesPerDay}
+                    onChange={(e) => updateField("viewProfilesPerDay", e.target.value.replace(/[^0-9]/g, ""))}
                     className="w-full rounded-xl border border-slate-300 bg-white/50 px-3.5 py-2 text-xs text-slate-900 focus:border-purple-500 focus:outline-none"
                   />
                   <span className="text-[10px] text-slate-500">(Use 9999 for unlimited)</span>
@@ -545,8 +562,8 @@ export default function SubscriptionsPage() {
                   <input
                     type="checkbox"
                     id="directMessaging"
-                    checked={directMessaging}
-                    onChange={(e) => setDirectMessaging(e.target.checked)}
+                    checked={form.directMessaging}
+                    onChange={(e) => updateField("directMessaging", e.target.checked)}
                     className="w-4 h-4 rounded border-slate-400 bg-white text-purple-500 focus:ring-purple-500/20 focus:ring-offset-0 transition-colors cursor-pointer"
                   />
                   <label htmlFor="directMessaging" className="text-xs text-slate-700 cursor-pointer select-none">
@@ -562,8 +579,8 @@ export default function SubscriptionsPage() {
                   <input
                     type="checkbox"
                     id="videoCalling"
-                    checked={videoCalling}
-                    onChange={(e) => setVideoCalling(e.target.checked)}
+                    checked={form.videoCalling}
+                    onChange={(e) => updateField("videoCalling", e.target.checked)}
                     className="w-4 h-4 rounded border-slate-400 bg-white text-blue-500 focus:ring-blue-500/20 focus:ring-offset-0 transition-colors cursor-pointer"
                   />
                   <label htmlFor="videoCalling" className="text-xs text-slate-700 cursor-pointer select-none">
@@ -579,8 +596,8 @@ export default function SubscriptionsPage() {
                   <input
                     type="checkbox"
                     id="voiceCalling"
-                    checked={voiceCalling}
-                    onChange={(e) => setVoiceCalling(e.target.checked)}
+                    checked={form.voiceCalling}
+                    onChange={(e) => updateField("voiceCalling", e.target.checked)}
                     className="w-4 h-4 rounded border-slate-400 bg-white text-amber-500 focus:ring-amber-500/20 focus:ring-offset-0 transition-colors cursor-pointer"
                   />
                   <label htmlFor="voiceCalling" className="text-xs text-slate-700 cursor-pointer select-none">
@@ -596,8 +613,8 @@ export default function SubscriptionsPage() {
                   <input
                     type="checkbox"
                     id="managedByUs"
-                    checked={managedByUs}
-                    onChange={(e) => setManagedByUs(e.target.checked)}
+                    checked={form.managedByUs}
+                    onChange={(e) => updateField("managedByUs", e.target.checked)}
                     className="w-4 h-4 rounded border-slate-400 bg-white text-pink-500 focus:ring-pink-500/20 focus:ring-offset-0 transition-colors cursor-pointer"
                   />
                   <label htmlFor="managedByUs" className="text-xs text-slate-700 cursor-pointer select-none">
@@ -611,8 +628,8 @@ export default function SubscriptionsPage() {
                 <input
                   type="checkbox"
                   id="isActive"
-                  checked={isActive}
-                  onChange={(e) => setIsActive(e.target.checked)}
+                  checked={form.isActive}
+                  onChange={(e) => updateField("isActive", e.target.checked)}
                   className="h-4 w-4 rounded border-slate-200 bg-slate-50 accent-purple-500 text-purple-500 cursor-pointer"
                 />
                 <label htmlFor="isActive" className="text-xs font-semibold text-slate-700 cursor-pointer select-none">
@@ -620,23 +637,26 @@ export default function SubscriptionsPage() {
                 </label>
               </div>
 
+              </fieldset>
+
               {/* Form Buttons */}
               <div className="pt-4 flex items-center justify-end gap-3">
                 {editingId && (
                   <button
                     type="button"
                     onClick={handleCancel}
+                    disabled={saving}
                     className="flex items-center gap-1 rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-600 hover:text-slate-800 transition-all"
                   >
-                    Cancel
+                    Cancel Editing
                   </button>
                 )}
                 <button
                   type="submit"
-                  disabled={submitting}
+                  disabled={saving || loadingEdit || Boolean(editError) || Boolean(inlineEditingId)}
                   className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 py-2.5 text-sm font-semibold text-white hover:from-purple-700 hover:to-indigo-700 transition-all disabled:opacity-50"
                 >
-                  {submitting ? (
+                  {saving && !inlineEditingId ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
                   ) : editingId ? (
                     "Save Changes"
