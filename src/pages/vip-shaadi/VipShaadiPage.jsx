@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   Search,
@@ -60,7 +60,8 @@ const STATUS_CONFIG = {
 const STATUS_OPTIONS = ["New", "Contacted", "Interested", "Converted", "Closed"];
 
 export default function VipShaadiPage() {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
+  const targetId = searchParams.get("id") || searchParams.get("enquiryId");
   const [enquiries, setEnquiries] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -71,14 +72,18 @@ export default function VipShaadiPage() {
 
   // Filters & Pagination State
   const [searchTerm, setSearchTerm] = useState(searchParams.get("search") || "");
+  const [appliedSearch, setAppliedSearch] = useState(searchTerm.trim());
   const [selectedStatus, setSelectedStatus] = useState(searchParams.get("status") || "all");
   const [startDate, setStartDate] = useState(searchParams.get("startDate") || "");
   const [endDate, setEndDate] = useState(searchParams.get("endDate") || "");
   const [sortOrder, setSortOrder] = useState("newest"); // 'newest' | 'oldest'
-  const [page, setPage] = useState(parseInt(searchParams.get("page") || "1", 10));
-  const [limit] = useState(10);
+  const [page, setPage] = useState(Math.max(1, parseInt(searchParams.get("page"), 10) || 1));
+  const limit = 10;
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
+  const [statusCounts, setStatusCounts] = useState({});
+  const [refreshVersion, setRefreshVersion] = useState(0);
+  const listRequest = useRef(null);
 
   // Status update modal state
   const [statusModalEnquiry, setStatusModalEnquiry] = useState(null);
@@ -93,57 +98,62 @@ export default function VipShaadiPage() {
     setTimeout(() => setToastMessage(null), 3500);
   };
 
-  const loadEnquiries = async () => {
+  const loadEnquiries = useCallback(async () => {
+    listRequest.current?.abort();
+    const controller = new AbortController();
+    listRequest.current = controller;
     setLoading(true);
     setError("");
     try {
-      const data = await fetchVipEnquiries({
+      const result = await fetchVipEnquiries({
         page,
         limit,
         status: selectedStatus,
-        search: searchTerm,
+        search: appliedSearch,
         startDate,
-        endDate
+        endDate,
+        sort: sortOrder,
+        signal: controller.signal,
       });
+      if (controller.signal.aborted) return;
+      if (!result.success) throw new Error(result.message || "Failed to load VIP Familiess enquiries.");
 
-      if (data && data.success) {
-        setEnquiries(data.data || []);
-        setTotalPages(data.totalPages || 1);
-        setTotalCount(data.total || 0);
+      const lastPage = result.totalPages || 1;
+      setTotalPages(lastPage);
+      setTotalCount(result.total || 0);
+      setStatusCounts(result.statusCounts || {});
+      if (page > lastPage) {
+        setPage(lastPage);
+        return;
+      }
 
-        // Check if query param specifies enquiry ID
-        const targetId = searchParams.get("id") || searchParams.get("enquiryId");
-        if (targetId) {
-          const matched = (data.data || []).find((e) => e._id === targetId);
-          if (matched) {
-            setSelectedEnquiry(matched);
-          } else {
-            // Fetch individually
-            fetchVipEnquiryDetails(targetId)
-              .then((res) => {
-                if (res?.data) setSelectedEnquiry(res.data);
-              })
-              .catch(() => {});
-          }
-        }
-      } else {
-        setEnquiries([]);
+      setEnquiries(result.data || []);
+      if (targetId) {
+        const listed = result.data?.find((enquiry) => enquiry._id === targetId);
+        const detail = listed || (await fetchVipEnquiryDetails(targetId, controller.signal).catch(() => null))?.data;
+        if (!controller.signal.aborted && detail) setSelectedEnquiry(detail);
       }
     } catch (err) {
-      setError(err.message || "Failed to load VIP Familiess enquiries.");
+      if (!controller.signal.aborted) setError(err.message || "Failed to load VIP Familiess enquiries.");
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
-  };
+  }, [page, limit, selectedStatus, appliedSearch, startDate, endDate, sortOrder, targetId]);
 
   useEffect(() => {
     loadEnquiries();
-  }, [page, selectedStatus, startDate, endDate]);
+    return () => listRequest.current?.abort();
+  }, [loadEnquiries, refreshVersion]);
 
-  const handleSearchSubmit = (e) => {
-    e.preventDefault();
-    setPage(1);
-    loadEnquiries();
+  const handleSearchSubmit = (event) => {
+    event.preventDefault();
+    const query = searchTerm.trim();
+    if (page === 1 && appliedSearch === query) {
+      loadEnquiries();
+    } else {
+      setAppliedSearch(query);
+      setPage(1);
+    }
   };
 
   const handleQuickStatusChange = async (enquiryId, status) => {
@@ -156,16 +166,11 @@ export default function VipShaadiPage() {
 
       if (res && res.success) {
         setEnquiries((prev) =>
-          prev.map((e) => (e._id === enquiryId ? { ...e, status, statusHistory: res.data?.statusHistory || e.statusHistory } : e))
+          prev.map((e) => (e._id === enquiryId ? res.data : e))
         );
-        if (selectedEnquiry && selectedEnquiry._id === enquiryId) {
-          setSelectedEnquiry((prev) => ({
-            ...prev,
-            status,
-            statusHistory: res.data?.statusHistory || prev.statusHistory
-          }));
-        }
+        setSelectedEnquiry((current) => current?._id === enquiryId ? res.data : current);
         showToast(`Enquiry status updated to "${status}"`);
+        setRefreshVersion((version) => version + 1);
       }
     } catch (err) {
       alert(err.message || "Failed to update enquiry status");
@@ -189,18 +194,17 @@ export default function VipShaadiPage() {
         setEnquiries((prev) =>
           prev.map((item) =>
             item._id === statusModalEnquiry._id
-              ? { ...item, status: newStatus, statusHistory: res.data?.statusHistory || item.statusHistory }
+              ? res.data
               : item
           )
         );
 
-        if (selectedEnquiry && selectedEnquiry._id === statusModalEnquiry._id) {
-          setSelectedEnquiry(res.data);
-        }
+        setSelectedEnquiry((current) => current?._id === statusModalEnquiry._id ? res.data : current);
 
         showToast(`Status successfully changed to ${newStatus}`);
         setStatusModalEnquiry(null);
         setStatusNote("");
+        setRefreshVersion((version) => version + 1);
       }
     } catch (err) {
       alert(err.message || "Failed to update status");
@@ -216,25 +220,7 @@ export default function VipShaadiPage() {
     }));
   };
 
-  // Sorted list based on client sortOrder toggle
-  const displayedEnquiries = useMemo(() => {
-    return [...enquiries].sort((a, b) => {
-      const dateA = new Date(a.createdAt || a.requestTimestamp || 0).getTime();
-      const dateB = new Date(b.createdAt || b.requestTimestamp || 0).getTime();
-      return sortOrder === "newest" ? dateB - dateA : dateA - dateB;
-    });
-  }, [enquiries, sortOrder]);
-
-  // Statistics calculation for summary badges
-  const stats = useMemo(() => {
-    const counts = { total: totalCount, New: 0, Contacted: 0, Interested: 0, Converted: 0, Closed: 0 };
-    enquiries.forEach((item) => {
-      if (counts[item.status] !== undefined) {
-        counts[item.status]++;
-      }
-    });
-    return counts;
-  }, [enquiries, totalCount]);
+  const allStatusesCount = Object.values(statusCounts).reduce((sum, count) => sum + count, 0);
 
   return (
     <div className="space-y-8 animate-in fade-in duration-150">
@@ -281,7 +267,7 @@ export default function VipShaadiPage() {
           }`}
         >
           <div className="text-xs uppercase tracking-wider font-semibold opacity-80">Total Enquiries</div>
-          <div className="text-2xl font-black mt-1">{totalCount}</div>
+          <div className="text-2xl font-black mt-1">{allStatusesCount}</div>
         </button>
 
         {STATUS_OPTIONS.map((statusKey) => {
@@ -302,7 +288,7 @@ export default function VipShaadiPage() {
                 <span>{cfg.label}</span>
               </div>
               <div className="text-2xl font-black mt-1">
-                {enquiries.filter((e) => e.status === statusKey).length}
+                {statusCounts[statusKey] ?? 0}
               </div>
             </button>
           );
@@ -368,7 +354,7 @@ export default function VipShaadiPage() {
 
             {/* Sort Toggle */}
             <button
-              onClick={() => setSortOrder(sortOrder === "newest" ? "oldest" : "newest")}
+              onClick={() => { setSortOrder(sortOrder === "newest" ? "oldest" : "newest"); setPage(1); }}
               className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
               title="Toggle sorting order"
             >
@@ -398,7 +384,7 @@ export default function VipShaadiPage() {
               Retry
             </button>
           </div>
-        ) : displayedEnquiries.length === 0 ? (
+        ) : enquiries.length === 0 ? (
           <div className="py-16 text-center">
             <div className="h-16 w-16 bg-purple-50 text-purple-600 rounded-2xl flex items-center justify-center mx-auto mb-3 shadow-inner">
               <UserCheck className="h-8 w-8" />
@@ -421,11 +407,11 @@ export default function VipShaadiPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {displayedEnquiries.map((enquiry) => {
+                {enquiries.map((enquiry) => {
                   const userObj = enquiry.user || {};
                   const userProfile = userObj.profile || {};
                   const displayName = enquiry.name || userProfile.name || userObj.email || "Matrimony Member";
-                  const uid = userObj.uid || (enquiry.matrimonyProfileId ? String(enquiry.matrimonyProfileId).slice(-6).toUpperCase() : "N/A");
+                  const uid = userObj.uid || enquiry.matrimonyProfileId || "N/A";
                   const profilePhoto = userProfile.rawPhotos?.[0]?.url || userProfile.photos?.[0] || null;
                   const reqDate = new Date(enquiry.createdAt || enquiry.requestTimestamp || Date.now());
                   const statusCfg = STATUS_CONFIG[enquiry.status] || STATUS_CONFIG.New;
@@ -640,7 +626,7 @@ export default function VipShaadiPage() {
                     <div className="flex items-center gap-2 text-xs text-slate-500">
                       <span>User ID: <strong className="font-mono text-slate-800">{selectedEnquiry.user?._id || "N/A"}</strong></span>
                       <span>•</span>
-                      <span>Profile UID: <strong className="font-mono text-purple-700">{selectedEnquiry.user?.uid || "N/A"}</strong></span>
+                      <span>Profile UID: <strong className="font-mono text-purple-700">{selectedEnquiry.user?.uid || selectedEnquiry.matrimonyProfileId || "N/A"}</strong></span>
                     </div>
                   </div>
                 </div>

@@ -91,14 +91,13 @@ export const getImageUrl = (imagePath) => {
 
 // ============================================================================
 // RESILIENT OFFLINE/STORAGE ADAPTER
-// The routes for VIP Familiess, AstroChat consultations, and Admin Notifications are pending
+// The routes for AstroChat consultations and Admin Notifications are pending
 // deployment on the remote production server (server.familiess.com).
 // To eliminate browser 404 network error floods in DevTools while allowing
 // complete administrative management, this adapter seamlessly serves and
 // synchronizes data in localStorage until the backend routes are deployed.
 // ============================================================================
 
-const SEED_VIP_ENQUIRIES = [];
 const SEED_CONSULTATIONS = [];
 const SEED_NOTIFICATIONS = [];
 
@@ -149,7 +148,6 @@ const setStore = (key, data) => {
 // Tracks endpoints that returned 404 on server.familiess.com
 // This prevents repeating doomed HTTP requests and eliminates browser 404 console errors.
 const NOT_DEPLOYED_ROUTES = new Set([
-  "/vip-shaadi/enquiries",
   "/admin/astrochat/consultations",
   "/admin/notifications"
 ]);
@@ -158,165 +156,44 @@ export const isFeatureDeployed = (endpoint) => {
   return !NOT_DEPLOYED_ROUTES.has(endpoint);
 };
 
-// Optional manual sync to re-test if backend was deployed to production server
-export const probeServerDeployment = async () => {
-  try {
-    const res = await apiFetch("/vip-shaadi/enquiries?limit=1", { headers: getAuthHeaders() });
-    if (res.status === 200) {
-      NOT_DEPLOYED_ROUTES.clear();
-      return { deployed: true, message: "Backend routes successfully verified on server.familiess.com" };
-    }
-  } catch (e) {
-    // continue in offline mode
+// VIP Familiess enquiries share the same records as the mobile submission API.
+const vipEnquiriesEndpoint = "/admin/vip-shaadi/enquiries";
+
+const requestVipEnquiry = async (endpoint, options = {}) => {
+  const response = await apiFetch(endpoint, { headers: getAuthHeaders(), ...options });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.message || `VIP enquiry request failed (${response.status}).`);
   }
-  return { deployed: false, message: "Backend routes pending deployment on server.familiess.com" };
+  return response.json();
 };
 
-// ==========================================
-// VIP FAMILIESS ENQUIRIES API
-// ==========================================
+const vipDateBoundary = (value, endOfDay) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const date = new Date(`${value}T${endOfDay ? "23:59:59.999" : "00:00:00.000"}`);
+  return Number.isNaN(date.getTime()) ? value : date.toISOString();
+};
 
-export const fetchVipEnquiries = async (params = {}) => {
+export const fetchVipEnquiries = (params = {}) => {
   const query = new URLSearchParams();
   if (params.page) query.append("page", params.page);
   if (params.limit) query.append("limit", params.limit);
   if (params.status && params.status !== "all") query.append("status", params.status);
-  if (params.search && params.search.trim()) query.append("search", params.search.trim());
-  if (params.startDate) query.append("startDate", params.startDate);
-  if (params.endDate) query.append("endDate", params.endDate);
-
-  // If known pending deployment, serve directly from resilient store without 404 console noise
-  if (!isFeatureDeployed("/vip-shaadi/enquiries")) {
-    let items = getStore("vip_enquiries", SEED_VIP_ENQUIRIES);
-
-    if (params.status && params.status !== "all") {
-      items = items.filter((item) => item.status === params.status);
-    }
-    if (params.search && params.search.trim()) {
-      const q = params.search.toLowerCase().trim();
-      items = items.filter(
-        (item) =>
-          item.fullName?.toLowerCase().includes(q) ||
-          item.email?.toLowerCase().includes(q) ||
-          item.phone?.includes(q) ||
-          item.profileId?.toLowerCase().includes(q)
-      );
-    }
-    if (params.startDate) {
-      items = items.filter((item) => new Date(item.createdAt) >= new Date(params.startDate));
-    }
-    if (params.endDate) {
-      const end = new Date(params.endDate);
-      end.setHours(23, 59, 59, 999);
-      items = items.filter((item) => new Date(item.createdAt) <= end);
-    }
-
-    const total = items.length;
-    const limit = Number(params.limit) || 10;
-    const page = Number(params.page) || 1;
-    const startIndex = (page - 1) * limit;
-    const paginated = items.slice(startIndex, startIndex + limit);
-    const totalPages = Math.ceil(total / limit) || 1;
-
-    return {
-      success: true,
-      total,
-      data: paginated,
-      page,
-      limit,
-      totalPages
-    };
-  }
-
-  // Attempt remote server if deployed
-  try {
-    const res = await apiFetch(`/vip-shaadi/enquiries?${query.toString()}`, {
-      headers: getAuthHeaders()
-    });
-
-    if (res.status === 404) {
-      NOT_DEPLOYED_ROUTES.add("/vip-shaadi/enquiries");
-      return fetchVipEnquiries(params);
-    }
-
-    if (!res.ok) {
-      const errBody = await res.json().catch(() => ({}));
-      throw new Error(errBody.message || `Failed to fetch VIP enquiries (${res.status})`);
-    }
-
-    return await res.json();
-  } catch (err) {
-    return fetchVipEnquiries(params);
-  }
+  if (params.search?.trim()) query.append("search", params.search.trim());
+  if (params.startDate) query.append("startDate", vipDateBoundary(params.startDate, false));
+  if (params.endDate) query.append("endDate", vipDateBoundary(params.endDate, true));
+  if (params.sort) query.append("sort", params.sort);
+  return requestVipEnquiry(`${vipEnquiriesEndpoint}?${query}`, { signal: params.signal, cache: "no-store" });
 };
 
-export const fetchVipEnquiryDetails = async (id) => {
-  if (!isFeatureDeployed("/vip-shaadi/enquiries")) {
-    const items = getStore("vip_enquiries", SEED_VIP_ENQUIRIES);
-    const found = items.find((item) => item._id === id);
-    if (!found) throw new Error("VIP enquiry not found");
-    return { success: true, data: found };
-  }
+export const fetchVipEnquiryDetails = (id, signal) =>
+  requestVipEnquiry(`${vipEnquiriesEndpoint}/${id}`, { signal, cache: "no-store" });
 
-  const res = await apiFetch(`/vip-shaadi/enquiries/${id}`, {
-    headers: getAuthHeaders()
-  });
-  if (!res.ok) {
-    const items = getStore("vip_enquiries", SEED_VIP_ENQUIRIES);
-    const found = items.find((item) => item._id === id);
-    if (found) return { success: true, data: found };
-    throw new Error("Failed to fetch enquiry details");
-  }
-  return await res.json();
-};
-
-export const updateVipEnquiryStatus = async (id, { status, note, assignedAdmin }) => {
-  if (!isFeatureDeployed("/vip-shaadi/enquiries")) {
-    const items = getStore("vip_enquiries", SEED_VIP_ENQUIRIES);
-    const index = items.findIndex((item) => item._id === id);
-    if (index === -1) throw new Error("VIP enquiry not found");
-
-    const current = items[index];
-    const updated = {
-      ...current,
-      status: status || current.status,
-      assignedAdmin: assignedAdmin || current.assignedAdmin,
-      notes: note
-        ? [
-          ...(current.notes || []),
-          {
-            note,
-            addedBy: assignedAdmin || localStorage.getItem("adminEmail") || "admin@example.com",
-            date: new Date().toISOString()
-          }
-        ]
-        : current.notes,
-      statusHistory: [
-        ...(current.statusHistory || []),
-        {
-          status: status || current.status,
-          changedBy: assignedAdmin || localStorage.getItem("adminEmail") || "admin@example.com",
-          changedAt: new Date().toISOString(),
-          note: note || `Status updated to ${status}`
-        }
-      ]
-    };
-
-    items[index] = updated;
-    setStore("vip_enquiries", items);
-    return { success: true, message: "Status updated successfully", data: updated };
-  }
-
-  const res = await apiFetch(`/vip-shaadi/enquiries/${id}/status`, {
+export const updateVipEnquiryStatus = (id, { status, note, assignedAdmin }) =>
+  requestVipEnquiry(`${vipEnquiriesEndpoint}/${id}/status`, {
     method: "PATCH",
-    headers: getAuthHeaders(),
-    body: JSON.stringify({ status, note, assignedAdmin })
+    body: JSON.stringify({ status, note, assignedAdmin }),
   });
-  if (!res.ok) {
-    throw new Error("Failed to update status on server");
-  }
-  return await res.json();
-};
 
 // ==========================================
 // ASTROLOGER MANAGEMENT API
