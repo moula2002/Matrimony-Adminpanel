@@ -142,7 +142,7 @@ export default function PendingPaymentsPopup({ suspended, onBulkReview }) {
                           ID: {payment.transactionId || "N/A"}
                         </div>
                         <div className="text-sm text-slate-700">
-                          Plan: <span className="font-semibold text-purple-600">{payment.plan?.name || "Unknown Plan"}</span> (₹{payment.amount})
+                          {payment.addon?.type ? "Add-on" : "Plan"}: <span className="font-semibold text-purple-600">{payment.addon?.name || payment.plan?.name || "Unknown Plan"}</span> (₹{payment.amount})
                         </div>
                       </div>
                       

@@ -6,6 +6,7 @@ import UsersPage from "./pages/users/UsersPage";
 import ManageUsersPage from "./pages/manage-users/ManageUsersPage";
 import RevenuePage from "./pages/revenue/RevenuePage";
 import SubscriptionsPage from "./pages/subscriptions/SubscriptionsPage";
+import AddonManagementPage from "./pages/addons/AddonManagementPage";
 import ApprovalsPage from "./pages/approvals/ApprovalsPage";
 import ContentManagerPage from "./pages/content/ContentManagerPage";
 import ActiveSubscriptionsPage from "./pages/active-subscriptions/ActiveSubscriptionsPage";
@@ -66,6 +67,7 @@ function App() {
           <Route path="/manage-users" element={<ManageUsersPage />} />
           <Route path="/revenue" element={<RevenuePage />} />
           <Route path="/subscriptions" element={<SubscriptionsPage />} />
+          <Route path="/addons" element={<AddonManagementPage />} />
           <Route path="/approvals" element={<ApprovalsPage />} />
           <Route path="/image-approvals" element={<ImageApprovalsPage />} />
           <Route path="/bio-approvals" element={<BioApprovalsPage />} />

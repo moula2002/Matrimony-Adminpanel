@@ -89,7 +89,7 @@ export default function SubscriptionsPage() {
     const controller = new AbortController();
     readPlans(controller.signal)
       .then((data) => {
-        if (!controller.signal.aborted) setPlans(data);
+        if (!controller.signal.aborted) setPlans(data.filter((plan) => !plan.addonType));
       })
       .catch((err) => {
         if (!controller.signal.aborted) setError(err.message || "An error occurred");

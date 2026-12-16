@@ -114,6 +114,7 @@ export default function Sidebar() {
     { name: "Institution Approvals", href: "/institution-approvals", icon: CheckSquare },
     { name: "Free Member Settings", href: "/interest-requests", icon: Heart },
     { name: "Subscription Plans", href: "/subscriptions", icon: CreditCard },
+    { name: "Add-on Management", href: "/addons", icon: Gift },
     { name: "Active Subscriptions", href: "/active-subscriptions", icon: BadgePercent },
     { name: "Payments", href: "/payments", icon: Wallet },
     { name: "Referrals", href: "/referrals", icon: Gift },

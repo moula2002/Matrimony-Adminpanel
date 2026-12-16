@@ -276,7 +276,8 @@ export default function PaymentsPage() {
                         )}
                       </td>
                       <td className="px-6 py-4 font-medium text-slate-900 whitespace-nowrap">
-                        {payment.plan ? payment.plan.name : "N/A"}
+                        {payment.addon?.name || payment.plan?.name || "N/A"}
+                        {payment.addon?.type && <span className="mt-1 block text-xs font-medium text-purple-700">Add-on</span>}
                       </td>
                       <td className="px-6 py-4 font-semibold text-slate-900 whitespace-nowrap">
                         ₹{payment.amount}
