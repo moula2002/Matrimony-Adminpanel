@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Gift, Plus, Search } from "lucide-react";
+import { CheckCircle2, Clock, Edit, Gift, Plus, Search, Sparkles, Users2, XCircle } from "lucide-react";
 import { apiFetch, getAuthHeaders } from "../../utils/api";
 
 const endpoint = "/admin/addons";
@@ -139,16 +139,58 @@ export default function AddonManagementPage() {
       {loading && <p role="status" className="text-sm text-slate-500">Loading add-ons…</p>}
 
       {tab === "catalog" ? (
-        <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
-          <div className="space-y-3">
+        <div className="grid gap-8 lg:grid-cols-3">
+          <div className="grid auto-rows-max gap-6 sm:grid-cols-2 lg:col-span-2">
             {catalog.map((plan) => (
-              <article key={plan._id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+              <article key={plan._id} className={`flex flex-col justify-between rounded-2xl border border-slate-200 bg-slate-200 p-6 transition-all duration-300 hover:border-slate-400 ${plan.isActive ? "" : "opacity-60"}`}>
                 <div>
-                  <h2 className="font-semibold text-slate-900">{plan.name}</h2>
-                  <p className="text-sm text-slate-500">{types[plan.addonType]} · {plan.isActive ? "Enabled" : "Disabled"}</p>
-                  {plan.addonType !== "upgrade" && <p className="text-sm text-slate-700">₹{plan.price} · {plan.addonType === "highlight" ? `${plan.durationDays} days` : `${plan.addonContacts ?? 0} additional contacts`}</p>}
+                  <div className="flex items-start justify-between gap-2">
+                    <h2 className="text-lg font-extrabold text-slate-900">{plan.name}</h2>
+                    <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase ${plan.isActive
+                      ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-400"
+                      : "border-slate-400 bg-slate-300 text-slate-600"}`}>
+                      {plan.isActive ? "Active" : "Disabled"}
+                    </span>
+                  </div>
+                  {plan.addonType !== "upgrade" && (
+                    <div className="mt-4 flex items-baseline gap-1 text-slate-900">
+                      <span className="text-3xl font-extrabold">₹{plan.price?.toLocaleString("en-IN")}</span>
+                      {plan.addonType === "highlight" && <span className="text-xs font-medium text-slate-600">/ {plan.durationDays} days</span>}
+                    </div>
+                  )}
+                  <div className="mt-6 space-y-3">
+                    <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-2 text-xs">
+                      <span className="flex items-center gap-1.5 text-slate-600"><Sparkles className="h-3.5 w-3.5 text-purple-500" /> Add-on type</span>
+                      <span className="font-bold text-slate-900">{types[plan.addonType]}</span>
+                    </div>
+                    {plan.addonType === "contacts" && (
+                      <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-2 text-xs">
+                        <span className="flex items-center gap-1.5 text-slate-600"><Users2 className="h-3.5 w-3.5 text-blue-400" /> Additional contacts</span>
+                        <span className="font-bold text-slate-900">{plan.addonContacts ?? 0}</span>
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="flex items-center gap-1.5 text-slate-600"><Clock className="h-3.5 w-3.5 text-amber-400" /> Available for purchase</span>
+                      {plan.isActive
+                        ? <CheckCircle2 aria-label="Available" className="h-4 w-4 text-emerald-400" />
+                        : <XCircle aria-label="Unavailable" className="h-4 w-4 text-slate-500" />}
+                    </div>
+                  </div>
                 </div>
-                <button type="button" onClick={() => edit(plan)} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700">Edit</button>
+                <div className="mt-8 flex items-center justify-end gap-2 border-t border-slate-200 pt-4">
+                  <button
+                    type="button"
+                    onClick={() => edit(plan)}
+                    disabled={busy || editingId === plan._id}
+                    aria-current={editingId === plan._id ? "true" : undefined}
+                    className={`flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all ${editingId === plan._id
+                      ? "border-blue-600 bg-blue-600 text-white"
+                      : "border-slate-300 bg-white text-slate-700 hover:bg-slate-200 hover:text-slate-900"}`}
+                  >
+                    <Edit className="h-3.5 w-3.5" />
+                    {editingId === plan._id ? "Editing" : "Edit"}
+                  </button>
+                </div>
               </article>
             ))}
             {!loading && !catalog.length && <p className="text-sm text-slate-500">No add-ons configured.</p>}
@@ -169,7 +211,10 @@ export default function AddonManagementPage() {
                 ) : (
                   <label className="block text-sm text-slate-700">Additional contacts<input type="number" required min="1" value={form.contacts} onChange={(e) => setField("contacts", e.target.value)} className={input} /></label>
                 )}
-                <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" checked={form.enabled} onChange={(e) => setField("enabled", e.target.checked)} /> Enabled</label>
+                <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-slate-300 bg-slate-200/80 p-3 text-xs text-slate-700">
+                  <input type="checkbox" checked={form.enabled} onChange={(e) => setField("enabled", e.target.checked)} className="h-4 w-4 rounded border-slate-400 accent-purple-500" />
+                  Enable this add-on for purchase
+                </label>
               </>
             )}
             <div className="flex justify-end gap-2">
