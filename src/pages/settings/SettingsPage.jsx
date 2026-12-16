@@ -1,8 +1,11 @@
 import { useState, useEffect } from "react";
-import { Lock, Save, AlertCircle, CheckCircle, CreditCard, UserPlus } from "lucide-react";
+import { Lock, Save, AlertCircle, CheckCircle, CreditCard, Heart, UserPlus } from "lucide-react";
+import { apiFetch, getAuthHeaders } from "../../utils/api";
 
 export default function SettingsPage() {
   const [upiId, setUpiId] = useState("");
+  const [freeInterestLimit, setFreeInterestLimit] = useState("");
+  const [savingInterestLimit, setSavingInterestLimit] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -26,20 +29,37 @@ export default function SettingsPage() {
   const fetchSettings = async () => {
     try {
       setLoadingSettings(true);
-      const token = localStorage.getItem("adminToken");
-      const res = await fetch("https://server.familiess.com/api/admin/settings", {
-        headers: {
-          "Authorization": `Bearer ${token}`
-        }
-      });
+      const res = await apiFetch("/admin/settings", { headers: getAuthHeaders() });
       const data = await res.json();
       if (data.success && data.data) {
         setUpiId(data.data.upiId || "");
+        setFreeInterestLimit(String(data.data.freeInterestLimit ?? 15));
       }
     } catch (error) {
       console.error("Failed to fetch settings", error);
     } finally {
       setLoadingSettings(false);
+    }
+  };
+
+  const handleUpdateInterestLimit = async (event) => {
+    event.preventDefault();
+    setMessage({ type: "", text: "" });
+    setSavingInterestLimit(true);
+    try {
+      const res = await apiFetch("/admin/settings", {
+        method: "PUT",
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ freeInterestLimit: Number(freeInterestLimit) }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || "Failed to update the interest limit.");
+      setFreeInterestLimit(String(data.data.freeInterestLimit));
+      setMessage({ type: "success", text: "Free member interest limit updated." });
+    } catch (error) {
+      setMessage({ type: "error", text: error.message });
+    } finally {
+      setSavingInterestLimit(false);
     }
   };
 
@@ -203,6 +223,36 @@ export default function SettingsPage() {
               </button>
             </form>
           </div>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden h-fit">
+          <div className="px-6 py-4 border-b border-slate-100 flex items-center gap-3 bg-slate-50">
+            <div className="p-2 bg-purple-100 text-purple-600 rounded-lg"><Heart className="h-5 w-5" /></div>
+            <h2 className="text-base font-semibold text-slate-900">Interest Requests</h2>
+          </div>
+          <form onSubmit={handleUpdateInterestLimit} className="space-y-4 p-6">
+            <div>
+              <label htmlFor="free-interest-limit" className="block text-sm font-medium text-slate-700 mb-1">Free member limit</label>
+              <input
+                id="free-interest-limit"
+                type="number"
+                min="0"
+                step="1"
+                required
+                value={freeInterestLimit}
+                onChange={(event) => setFreeInterestLimit(event.target.value)}
+                className="w-full px-4 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-none"
+              />
+              <p className="mt-1 text-xs text-slate-500">Accepted requests are excluded. Paid members can send unlimited requests.</p>
+            </div>
+            <button
+              type="submit"
+              disabled={loadingSettings || savingInterestLimit}
+              className="flex items-center gap-2 px-6 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium rounded-xl disabled:opacity-50"
+            >
+              <Save className="h-4 w-4" /> {savingInterestLimit ? "Saving…" : "Save interest limit"}
+            </button>
+          </form>
         </div>
 
         {/* Change Password */}
