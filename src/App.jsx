@@ -11,6 +11,7 @@ import ContentManagerPage from "./pages/content/ContentManagerPage";
 import ActiveSubscriptionsPage from "./pages/active-subscriptions/ActiveSubscriptionsPage";
 import PaymentsPage from "./pages/payments/PaymentsPage";
 import SettingsPage from "./pages/settings/SettingsPage";
+import InterestRequestsPage from "./pages/interest-requests/InterestRequestsPage";
 import ImageApprovalsPage from "./pages/image-approvals/ImageApprovalsPage";
 import BioApprovalsPage from "./pages/bio-approvals/BioApprovalsPage";
 import InstitutionApprovalsPage from "./pages/institution-approvals/InstitutionApprovalsPage";
@@ -75,6 +76,7 @@ function App() {
           <Route path="/banner" element={<BannerPage />} />
           <Route path="/referrals" element={<ReferralsPage />} />
           <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/interest-requests" element={<InterestRequestsPage />} />
         </Route>
       </Routes>
     </BrowserRouter>
