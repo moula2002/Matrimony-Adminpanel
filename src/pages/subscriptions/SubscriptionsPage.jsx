@@ -330,11 +330,15 @@ export default function SubscriptionsPage() {
                       <div className="mt-8 pt-4 border-t border-slate-200 flex items-center justify-end gap-2">
                         <button
                           onClick={() => handleEditClick(plan, "plan")}
-                          disabled={saving}
-                          className="flex items-center gap-1 text-xs font-semibold rounded-lg bg-white border border-slate-300 px-3 py-1.5 text-slate-700 hover:text-slate-900 hover:bg-slate-200 transition-all"
+                          disabled={saving || (editingId === plan._id && !editError)}
+                          aria-current={editingId === plan._id ? "true" : undefined}
+                          className={`flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all ${editingId === plan._id
+                            ? "border-blue-600 bg-blue-600 text-white"
+                            : "border-slate-300 bg-white text-slate-700 hover:bg-slate-200 hover:text-slate-900"
+                            }`}
                         >
                           <Edit className="h-3.5 w-3.5" />
-                          Edit
+                          {editingId === plan._id ? "Editing" : "Edit"}
                         </button>
                         <button
                           onClick={() => deletePlan(plan._id)}
@@ -427,16 +431,18 @@ export default function SubscriptionsPage() {
 
                       {/* Actions */}
                       <div className="mt-8 pt-4 border-t border-slate-200 flex items-center justify-end gap-2">
-                        {inlineEditingId !== plan._id && (
-                          <button
-                            onClick={() => handleEditClick(plan, "price")}
-                            disabled={saving}
-                            className="flex items-center gap-1 text-xs font-semibold rounded-lg bg-white border border-slate-300 px-3 py-1.5 text-slate-700 hover:text-slate-900 hover:bg-slate-200 transition-all"
-                          >
-                            <Edit className="h-3.5 w-3.5" />
-                            Edit Price
-                          </button>
-                        )}
+                        <button
+                          onClick={() => handleEditClick(plan, "price")}
+                          disabled={saving || (inlineEditingId === plan._id && !editError)}
+                          aria-current={inlineEditingId === plan._id ? "true" : undefined}
+                          className={`flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all ${inlineEditingId === plan._id
+                            ? "border-blue-600 bg-blue-600 text-white"
+                            : "border-slate-300 bg-white text-slate-700 hover:bg-slate-200 hover:text-slate-900"
+                            }`}
+                        >
+                          <Edit className="h-3.5 w-3.5" />
+                          {inlineEditingId === plan._id ? "Editing" : "Edit Price"}
+                        </button>
                         <button
                           onClick={() => deletePlan(plan._id)}
                           disabled={saving}
