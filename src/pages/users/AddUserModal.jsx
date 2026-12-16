@@ -1,6 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { X, Save, Loader2, Upload, Edit } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import communitiesData from '../../data/communities.json';
+
+const isAddonPlan = (plan) => Boolean(plan.addonType) || plan.durationDays === 0;
 
 const initialState = {
   email: '',
@@ -195,6 +198,8 @@ export default function AddUserModal({ isOpen, onClose, onUserAdded, editingUser
   }, [isOpen, editingUser]);
 
   if (!isOpen) return null;
+
+  const addonPlans = subscriptionPlans.filter(isAddonPlan);
 
   const handleChange = (e, section, subSection) => {
     const { name, value, type, checked, options } = e.target;
@@ -761,9 +766,27 @@ export default function AddUserModal({ isOpen, onClose, onUserAdded, editingUser
                   <label className={labelClasses}>Plan Type</label>
                   <select name="planType" value={formData.premiumMembership.planType} onChange={(e) => handleChange(e, 'premiumMembership')} className={inputClasses} disabled={!formData.premiumMembership.isPremium}>
                     <option value="">Select Plan</option>
-                    {subscriptionPlans.map(plan => <option key={plan._id} value={plan.name}>{plan.name}</option>)}
+                    {subscriptionPlans.filter(plan => !isAddonPlan(plan)).map(plan => <option key={plan._id} value={plan.name}>{plan.name}</option>)}
                   </select>
                 </div>
+              </div>
+              <div className="border-t border-slate-100 pt-4">
+                <h4 className={labelClasses}>Add-ons</h4>
+                {addonPlans.length > 0 ? (
+                  <ul className="mt-2 space-y-1 text-sm text-slate-700">
+                    {addonPlans.map(plan => (
+                      <li key={plan._id}>
+                        {plan.name}
+                        {!plan.isActive && <span className="ml-2 text-xs text-slate-500">Disabled</span>}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-2 text-sm text-slate-500">No add-ons configured.</p>
+                )}
+                <Link to="/addons" className="mt-2 inline-block text-sm font-semibold text-purple-600 hover:text-purple-700">
+                  Add-on Management
+                </Link>
               </div>
             </section>
 
