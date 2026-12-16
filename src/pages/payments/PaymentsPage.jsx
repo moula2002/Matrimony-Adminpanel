@@ -1,11 +1,14 @@
 import { useState, useEffect } from "react";
 import { CheckCircle, XCircle, Clock, AlertCircle, Calendar } from "lucide-react";
 import PendingPaymentsPopup from "../../components/PendingPaymentsPopup";
+import { BulkApprovalControls, useBulkApproval } from "../../components/BulkApprovalControls";
+import { apiFetch, getAuthHeaders, submitPaymentReview } from "../../utils/api";
 export default function PaymentsPage() {
   const [payments, setPayments] = useState([]);
   const [users, setUsers] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [reviewing, setReviewing] = useState(false);
   
   // Filters
   const [filterPeriod, setFilterPeriod] = useState("");
@@ -14,12 +17,11 @@ export default function PaymentsPage() {
 
   const fetchPaymentsAndUsers = async () => {
     try {
-      const token = localStorage.getItem("adminToken");
+      setLoading(true);
+      setError(null);
       
       // Fetch users first to get their profile names
-      const usersRes = await fetch("https://server.familiess.com/api/admin/users", {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const usersRes = await apiFetch("/admin/users", { headers: getAuthHeaders() });
       let usersMap = {};
       if (usersRes.ok) {
         const usersData = await usersRes.json();
@@ -40,9 +42,7 @@ export default function PaymentsPage() {
         params.append("status", filterStatus);
       }
 
-      const res = await fetch(`https://server.familiess.com/api/admin/payments/history?${params.toString()}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await apiFetch(`/admin/payments/history?${params.toString()}`, { headers: getAuthHeaders() });
       
       if (!res.ok) throw new Error("Failed to fetch payments");
       const data = await res.json();
@@ -64,8 +64,10 @@ export default function PaymentsPage() {
       });
       
       setPayments(paymentsWithUsers);
+      return true;
     } catch (err) {
       setError(err.message);
+      return false;
     } finally {
       setLoading(false);
     }
@@ -103,31 +105,28 @@ export default function PaymentsPage() {
     return matchPeriod && matchStatus;
   });
 
-  const handleVerify = async (id, status) => {
-    try {
-      let rejectionReason = null;
-      if (status === "failed") {
-        rejectionReason = window.prompt("Enter reason for rejection:");
-        if (rejectionReason === null) return; // User cancelled the prompt
-      }
+  const bulk = useBulkApproval({
+    items: filteredPayments.filter((payment) => payment.status === "pending"),
+    updateItem: (payment, status, reason) => submitPaymentReview(payment._id, status === "approved" ? "success" : "failed", reason, true),
+    refresh: fetchPaymentsAndUsers,
+    disabled: loading || reviewing || Boolean(error),
+  });
 
-      const token = localStorage.getItem("adminToken");
-      const res = await fetch(`https://server.familiess.com/api/admin/payments/${id}/verify`, {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${token}`
-        },
-        body: JSON.stringify({ status, rejectionReason }),
-      });
-      const data = await res.json();
-      if (data.success) {
-        fetchPaymentsAndUsers(); // Refresh the list
-      } else {
-        alert(data.message || "Verification failed");
-      }
+  const handleVerify = async (id, status) => {
+    let rejectionReason = null;
+    if (status === "failed") {
+      rejectionReason = window.prompt("Enter reason for rejection:");
+      if (rejectionReason === null) return;
+    }
+
+    setReviewing(true);
+    try {
+      await submitPaymentReview(id, status, rejectionReason, true);
+      await fetchPaymentsAndUsers();
     } catch (err) {
       alert("Error: " + err.message);
+    } finally {
+      setReviewing(false);
     }
   };
 
@@ -174,7 +173,8 @@ export default function PaymentsPage() {
             </div>
             <select 
               value={filterPeriod} 
-              onChange={(e) => setFilterPeriod(e.target.value)}
+              disabled={bulk.busy}
+              onChange={(e) => { bulk.clear(); setFilterPeriod(e.target.value); }}
               className="rounded-lg border border-slate-300 bg-white pl-9 pr-3 py-2 text-sm text-slate-700 shadow-sm focus:border-purple-500 focus:outline-none focus:ring-1 focus:ring-purple-500 appearance-none"
             >
               <option value="">All Time</option>
@@ -194,14 +194,16 @@ export default function PaymentsPage() {
             <input
               type="date"
               value={customDate}
-              onChange={(e) => setCustomDate(e.target.value)}
+              disabled={bulk.busy}
+              onChange={(e) => { bulk.clear(); setCustomDate(e.target.value); }}
               className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 shadow-sm focus:border-purple-500 focus:outline-none focus:ring-1 focus:ring-purple-500"
             />
           )}
           
           <select 
             value={filterStatus} 
-            onChange={(e) => setFilterStatus(e.target.value)}
+            disabled={bulk.busy}
+            onChange={(e) => { bulk.clear(); setFilterStatus(e.target.value); }}
             className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 shadow-sm focus:border-purple-500 focus:outline-none focus:ring-1 focus:ring-purple-500"
           >
             <option value="">All Statuses</option>
@@ -220,11 +222,14 @@ export default function PaymentsPage() {
         </div>
       )}
 
+      <BulkApprovalControls bulk={bulk} itemLabel="payments" acceptNote="Approval applies the plan associated with each selected payment." rejectionReason={{ label: "Rejection reason (optional)" }} />
+
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm text-slate-600">
             <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
               <tr>
+                <th scope="col" className="px-4 py-4"><span className="sr-only">Select payments</span></th>
                 <th className="px-6 py-4 whitespace-nowrap">Transaction ID</th>
                 <th className="px-6 py-4 whitespace-nowrap">User</th>
                 <th className="px-6 py-4 whitespace-nowrap">Plan</th>
@@ -239,13 +244,13 @@ export default function PaymentsPage() {
             <tbody className="divide-y divide-slate-200">
               {loading ? (
                 <tr>
-                  <td colSpan="7" className="px-6 py-8 text-center">
+                  <td colSpan={10} className="px-6 py-8 text-center">
                     <div className="inline-block h-6 w-6 animate-spin rounded-full border-2 border-slate-300 border-t-purple-600"></div>
                   </td>
                 </tr>
               ) : filteredPayments.length === 0 ? (
                 <tr>
-                  <td colSpan="8" className="px-6 py-8 text-center text-slate-500">
+                  <td colSpan={10} className="px-6 py-8 text-center text-slate-500">
                     No payments found.
                   </td>
                 </tr>
@@ -254,6 +259,9 @@ export default function PaymentsPage() {
                   const imageUrl = payment.screenshotUrl?.startsWith('http') ? payment.screenshotUrl : `https://server.familiess.com/media_uploads/${payment.screenshotUrl}`;
                   return (
                     <tr key={payment._id} className="hover:bg-slate-50/50 transition-colors">
+                      <td className="px-4 py-4">
+                        {payment.status === "pending" && <input {...bulk.checkbox(payment, `Select payment ${payment.transactionId || payment._id}`)} />}
+                      </td>
                       <td className="px-6 py-4 font-mono text-xs whitespace-nowrap">{payment.transactionId || "N/A"}</td>
                       <td className="px-6 py-4 whitespace-nowrap">
                         {payment.user ? (
@@ -296,12 +304,14 @@ export default function PaymentsPage() {
                           <div className="flex items-center justify-end gap-2">
                             <button
                               onClick={() => handleVerify(payment._id, "success")}
+                              disabled={bulk.busy || reviewing}
                               className="rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-600 hover:bg-emerald-100 transition-colors"
                             >
                               Verify
                             </button>
                             <button
                               onClick={() => handleVerify(payment._id, "failed")}
+                              disabled={bulk.busy || reviewing}
                               className="rounded-lg bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-100 transition-colors"
                             >
                               Reject
@@ -319,7 +329,7 @@ export default function PaymentsPage() {
       </div>
       
       {/* Pending payments pop-up for this page only */}
-      <PendingPaymentsPopup />
+      <PendingPaymentsPopup suspended={bulk.busy || Boolean(bulk.action)} onBulkReview={fetchPaymentsAndUsers} />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Loader2, Check, X, FileText, User, UserCheck, ShieldAlert, Award } from "lucide-react";
-import { getImageUrl } from "../../utils/api";
+import { apiFetch, getAuthHeaders, getImageUrl, submitApproval } from "../../utils/api";
+import { BulkApprovalControls, useBulkApproval } from "../../components/BulkApprovalControls";
 
 export default function ApprovalsPage() {
   const [users, setUsers] = useState([]);
@@ -16,15 +17,16 @@ export default function ApprovalsPage() {
 
   const fetchApprovals = async () => {
     try {
-      const token = localStorage.getItem("adminToken");
-      const res = await fetch("https://server.familiess.com/api/admin/approvals", {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      setLoading(true);
+      setError("");
+      const res = await apiFetch("/admin/approvals", { headers: getAuthHeaders() });
       if (!res.ok) throw new Error("Failed to load approvals list");
       const data = await res.json();
       setUsers(data);
+      return true;
     } catch (err) {
       setError(err.message || "An error occurred");
+      return false;
     } finally {
       setLoading(false);
     }
@@ -34,23 +36,21 @@ export default function ApprovalsPage() {
     fetchApprovals();
   }, []);
 
+  const reviewProfile = (userId, status) => submitApproval(`/admin/approvals/${userId}`, { status });
+  const bulk = useBulkApproval({
+    items: users,
+    updateItem: (user, status) => reviewProfile(user._id, status),
+    refresh: fetchApprovals,
+    disabled: loading || Boolean(error) || Boolean(actionLoading),
+  });
+
   const handleAction = async (userId, action) => {
     try {
       setActionLoading(userId);
-      const token = localStorage.getItem("adminToken");
-      const res = await fetch(`https://server.familiess.com/api/admin/approvals/${userId}`, {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`
-        },
-        body: JSON.stringify({ status: action })
-      });
-
-      if (!res.ok) throw new Error("Verification action failed");
+      await reviewProfile(userId, action);
 
       // Remove the user from the pending list and close the modal to move to the next step
-      setUsers(users.filter(u => u._id !== userId));
+      setUsers((current) => current.filter(u => u._id !== userId));
       setViewUser(null);
     } catch (err) {
       alert(err.message);
@@ -66,6 +66,8 @@ export default function ApprovalsPage() {
         <p className="text-sm text-slate-600">Review documents, check photos, and grant verified badges</p>
       </div>
 
+      <BulkApprovalControls bulk={bulk} itemLabel="profiles" />
+
       {loading ? (
         <div className="flex h-[50vh] items-center justify-center">
           <Loader2 className="h-10 w-10 text-purple-500 animate-spin" />
@@ -79,6 +81,7 @@ export default function ApprovalsPage() {
           <table className="w-full border-collapse text-left text-sm text-slate-700">
             <thead className="bg-slate-200/80 text-xs font-semibold uppercase tracking-wider text-slate-600 border-b border-slate-200">
               <tr>
+                <th scope="col" className="px-4 py-4"><span className="sr-only">Select profiles</span></th>
                 <th className="px-6 py-4 whitespace-nowrap">User Name</th>
                 <th className="px-6 py-4 whitespace-nowrap">Email Address</th>
                 <th className="px-6 py-4 whitespace-nowrap">Mobile Number</th>
@@ -89,7 +92,7 @@ export default function ApprovalsPage() {
             <tbody className="divide-y divide-slate-200">
               {users.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="px-6 py-10 text-center text-slate-500">
+                  <td colSpan={6} className="px-6 py-10 text-center text-slate-500">
                     No pending profile verifications found.
                   </td>
                 </tr>
@@ -102,6 +105,7 @@ export default function ApprovalsPage() {
                       className="hover:bg-purple-50 cursor-pointer transition-colors bg-white group"
                       onClick={() => setViewUser(user)}
                     >
+                      <td className="px-4 py-4"><input {...bulk.checkbox(user, `Select ${name}`)} /></td>
                       <td className="px-6 py-4 whitespace-nowrap">
                         <div className="font-semibold text-slate-900 group-hover:text-purple-700 transition-colors">{name}</div>
                       </td>
@@ -290,7 +294,7 @@ export default function ApprovalsPage() {
               <div className="mt-10 pt-6 border-t border-slate-200 flex justify-end gap-4 bg-white sticky bottom-0 z-10 pb-4">
                 <button
                   onClick={() => handleAction(viewUser._id, "rejected")}
-                  disabled={viewUser.verificationStatus === "rejected" || actionLoading === viewUser._id}
+                  disabled={bulk.busy || viewUser.verificationStatus === "rejected" || actionLoading === viewUser._id}
                   className="flex items-center justify-center gap-2 rounded-xl bg-red-50 px-8 py-4 text-sm font-bold text-red-600 border border-red-200 shadow-sm hover:bg-red-100 disabled:opacity-50 transition-colors min-w-[200px]"
                 >
                   {actionLoading === viewUser._id ? (
@@ -301,7 +305,7 @@ export default function ApprovalsPage() {
                 </button>
                 <button
                   onClick={() => handleAction(viewUser._id, "approved")}
-                  disabled={viewUser.verificationStatus === "approved" || actionLoading === viewUser._id}
+                  disabled={bulk.busy || viewUser.verificationStatus === "approved" || actionLoading === viewUser._id}
                   className="flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-8 py-4 text-sm font-bold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50 transition-colors min-w-[200px]"
                 >
                   {actionLoading === viewUser._id ? (

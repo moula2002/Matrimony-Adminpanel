@@ -43,6 +43,22 @@ export const apiFetch = async (endpoint, options = {}) => {
   }
 };
 
+export const submitApproval = async (endpoint, payload) => {
+  const response = await apiFetch(endpoint, {
+    method: "PUT",
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data.success === false) {
+    throw Object.assign(new Error(data.message || "Failed to update the approval status."), { status: response.status });
+  }
+  return data;
+};
+
+export const submitPaymentReview = (id, status, rejectionReason, pendingOnly = false) =>
+  submitApproval(`/admin/payments/${id}/verify`, { status, rejectionReason, pendingOnly });
+
 export const getImageUrl = (imagePath) => {
   if (!imagePath) return null;
   if (typeof imagePath === "object" && imagePath !== null) {

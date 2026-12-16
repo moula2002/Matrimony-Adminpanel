@@ -13,7 +13,16 @@ import {
   Clock,
   Eye
 } from "lucide-react";
-import { apiFetch, getAuthHeaders, getImageUrl } from "../../utils/api";
+import { apiFetch, getAuthHeaders, getImageUrl, submitApproval } from "../../utils/api";
+import { BulkApprovalControls, useBulkApproval } from "../../components/BulkApprovalControls";
+
+const defaultPhotoRejection = "Photo does not meet verification requirements.";
+const photoItem = (userId, photoUrl) => ({ _id: JSON.stringify([userId, photoUrl]), userId, photoUrl });
+const reviewPhoto = ({ userId, photoUrl }, status, reason) => submitApproval(`/admin/photo-approvals/${userId}`, {
+  photoUrl,
+  status,
+  reason: status === "rejected" ? reason || defaultPhotoRejection : "",
+});
 
 export default function ImageApprovalsPage() {
   const [users, setUsers] = useState([]);
@@ -22,7 +31,7 @@ export default function ImageApprovalsPage() {
   const [selectedImage, setSelectedImage] = useState(null);
   const [activeFilter, setActiveFilter] = useState("all"); // 'all' | 'pending' | 'approved' | 'rejected'
   const [searchTerm, setSearchTerm] = useState("");
-  const [actionLoading, setActionLoading] = useState(null); // `${userId}_${photoUrl}`
+  const [actionLoading, setActionLoading] = useState(null);
 
   // Resilient fallback for failed image requests directly to standard placeholder
   const handleImageError = (e) => {
@@ -45,8 +54,10 @@ export default function ImageApprovalsPage() {
 
       const data = await res.json();
       setUsers(Array.isArray(data) ? data : []);
+      return true;
     } catch (err) {
       setError(err.message || "An error occurred while loading photo approvals.");
+      return false;
     } finally {
       setLoading(false);
     }
@@ -59,27 +70,15 @@ export default function ImageApprovalsPage() {
   const handleApproval = async (userId, photoUrl, status) => {
     let reason = "";
     if (status === "rejected") {
-      const inputReason = window.prompt("Optional: Enter a reason for rejection", "Photo does not meet verification requirements.");
+      const inputReason = window.prompt("Optional: Enter a reason for rejection", defaultPhotoRejection);
       if (inputReason === null) return; // cancelled
-      reason = inputReason || "Photo does not meet verification requirements.";
+      reason = inputReason || defaultPhotoRejection;
     }
 
-    const key = `${userId}_${photoUrl}`;
+    const item = photoItem(userId, photoUrl);
     try {
-      setActionLoading(key);
-
-      const res = await apiFetch(`/admin/photo-approvals/${userId}`, {
-        method: "PUT",
-        headers: getAuthHeaders(),
-        body: JSON.stringify({ photoUrl, status, reason }),
-      });
-
-      if (!res.ok) {
-        const errBody = await res.json().catch(() => ({}));
-        throw new Error(errBody.message || "Failed to update photo approval status");
-      }
-
-      const data = await res.json();
+      setActionLoading(item._id);
+      const data = await reviewPhoto(item, status, reason);
 
       // Update state locally
       setUsers((prevUsers) =>
@@ -172,6 +171,17 @@ export default function ImageApprovalsPage() {
     })
     .filter(Boolean);
 
+  const visiblePhotos = filteredUsers.flatMap((user) => user.filteredPhotos.flatMap((photo) => {
+    const url = typeof photo === "object" ? photo.url : photo;
+    return typeof url === "string" && url && url !== "[object Object]" ? [photoItem(user._id, url)] : [];
+  }));
+  const bulk = useBulkApproval({
+    items: [...new Map(visiblePhotos.map((item) => [item._id, item])).values()],
+    updateItem: reviewPhoto,
+    refresh: fetchUsersWithPhotos,
+    disabled: loading || Boolean(error) || actionLoading !== null,
+  });
+
   return (
     <div className="min-h-screen bg-slate-50/50 p-4 md:p-8 animate-in fade-in duration-150">
       {/* Header */}
@@ -194,7 +204,7 @@ export default function ImageApprovalsPage() {
 
         <button
           onClick={fetchUsersWithPhotos}
-          disabled={loading}
+          disabled={loading || bulk.busy}
           className="flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-2xs transition-colors"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-indigo-600" : ""}`} />
@@ -207,7 +217,8 @@ export default function ImageApprovalsPage() {
         {/* Filter Pills */}
         <div className="flex flex-wrap items-center gap-2 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-2xs">
           <button
-            onClick={() => setActiveFilter("all")}
+            onClick={() => { bulk.clear(); setActiveFilter("all"); }}
+            disabled={bulk.busy}
             className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
               activeFilter === "all"
                 ? "bg-slate-900 text-white shadow-xs"
@@ -217,7 +228,8 @@ export default function ImageApprovalsPage() {
             All Photos ({stats.total})
           </button>
           <button
-            onClick={() => setActiveFilter("pending")}
+            onClick={() => { bulk.clear(); setActiveFilter("pending"); }}
+            disabled={bulk.busy}
             className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
               activeFilter === "pending"
                 ? "bg-amber-500 text-white shadow-xs"
@@ -231,7 +243,8 @@ export default function ImageApprovalsPage() {
             )}
           </button>
           <button
-            onClick={() => setActiveFilter("approved")}
+            onClick={() => { bulk.clear(); setActiveFilter("approved"); }}
+            disabled={bulk.busy}
             className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
               activeFilter === "approved"
                 ? "bg-emerald-600 text-white shadow-xs"
@@ -242,7 +255,8 @@ export default function ImageApprovalsPage() {
             Approved ({stats.approved})
           </button>
           <button
-            onClick={() => setActiveFilter("rejected")}
+            onClick={() => { bulk.clear(); setActiveFilter("rejected"); }}
+            disabled={bulk.busy}
             className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
               activeFilter === "rejected"
                 ? "bg-red-600 text-white shadow-xs"
@@ -261,13 +275,19 @@ export default function ImageApprovalsPage() {
             type="text"
             placeholder="Search by name, email, or UID..."
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            onChange={(e) => { bulk.clear(); setSearchTerm(e.target.value); }}
+            disabled={bulk.busy}
             className="w-full pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 shadow-2xs"
           />
         </div>
       </div>
 
       {/* Main Content Area */}
+      <BulkApprovalControls
+        bulk={bulk}
+        itemLabel="photos"
+        rejectNote="Rejected photos will be removed from the selected profiles."
+      />
       {loading ? (
         <div className="flex h-[50vh] items-center justify-center">
           <div className="flex flex-col items-center gap-3 bg-white p-8 rounded-2xl shadow-sm border border-slate-100">
@@ -363,12 +383,16 @@ export default function ImageApprovalsPage() {
                         reason = photo.rejectionReason || "";
                       }
 
-                      const actionKey = `${user._id}_${photoUrl}`;
-                      const isActionBusy = actionLoading === actionKey;
+                      const item = photoItem(user._id, photoUrl);
+                      const isActionBusy = actionLoading === item._id;
                       const resolvedUrl = getImageUrl(photoUrl);
 
                       return (
                         <div key={index} className="flex flex-col gap-2 group relative w-full">
+                          <label className="flex items-center gap-2 text-xs text-slate-600">
+                            <input {...bulk.checkbox(item, `Select photo ${index + 1} for ${name}`)} />
+                            Select photo
+                          </label>
                           {/* Image Thumbnail Container */}
                           <div
                             className="aspect-[4/5] bg-slate-100 rounded-xl overflow-hidden border border-slate-200 relative cursor-pointer ring-2 ring-transparent transition-all duration-200 hover:ring-indigo-500/40 w-full"
@@ -423,7 +447,7 @@ export default function ImageApprovalsPage() {
                               <div className="flex gap-2 w-full">
                                 <button
                                   onClick={() => handleApproval(user._id, photoUrl, "rejected")}
-                                  disabled={isActionBusy}
+                                  disabled={actionLoading !== null || bulk.busy}
                                   className="flex-1 flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg text-xs font-bold border transition-all bg-white text-red-600 border-red-200 hover:border-red-500 hover:bg-red-50 disabled:opacity-50"
                                 >
                                   {isActionBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <X className="w-3.5 h-3.5" />}
@@ -431,7 +455,7 @@ export default function ImageApprovalsPage() {
                                 </button>
                                 <button
                                   onClick={() => handleApproval(user._id, photoUrl, "approved")}
-                                  disabled={isActionBusy}
+                                  disabled={actionLoading !== null || bulk.busy}
                                   className="flex-1 flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg text-xs font-bold transition-all bg-emerald-600 text-white hover:bg-emerald-700 shadow-xs disabled:opacity-50"
                                 >
                                   {isActionBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
@@ -443,7 +467,7 @@ export default function ImageApprovalsPage() {
                             {status === "rejected" && (
                               <button
                                 onClick={() => handleApproval(user._id, photoUrl, "approved")}
-                                disabled={isActionBusy}
+                                disabled={actionLoading !== null || bulk.busy}
                                 className="w-full flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg text-xs font-bold transition-all bg-emerald-600 text-white hover:bg-emerald-700 shadow-xs disabled:opacity-50"
                               >
                                 {isActionBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
@@ -454,7 +478,7 @@ export default function ImageApprovalsPage() {
                             {status === "approved" && (
                               <button
                                 onClick={() => handleApproval(user._id, photoUrl, "rejected")}
-                                disabled={isActionBusy}
+                                disabled={actionLoading !== null || bulk.busy}
                                 className="w-full flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg text-xs font-semibold border transition-all bg-white text-slate-500 border-slate-200 hover:border-red-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
                               >
                                 {isActionBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <X className="w-3.5 h-3.5" />}

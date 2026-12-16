@@ -16,7 +16,8 @@ import {
   AlertTriangle
 } from "lucide-react";
 import AddUserModal from "./AddUserModal";
-import { apiFetch, getAuthHeaders, getImageUrl } from "../../utils/api";
+import { BulkApprovalControls, useBulkApproval } from "../../components/BulkApprovalControls";
+import { apiFetch, getAuthHeaders, getImageUrl, submitApproval } from "../../utils/api";
 
 export default function UsersPage() {
   const [users, setUsers] = useState([]);
@@ -57,8 +58,10 @@ export default function UsersPage() {
 
       const data = await res.json();
       setUsers(Array.isArray(data) ? data : []);
+      return true;
     } catch (err) {
       setError(err.message || "An error occurred");
+      return false;
     } finally {
       setLoading(false);
     }
@@ -68,20 +71,12 @@ export default function UsersPage() {
     fetchUsers();
   }, []);
 
+  const updateVerification = (userId, isVerified) => submitApproval(`/admin/users/${userId}`, { isVerified });
+
   const toggleVerification = async (userId, currentStatus) => {
     try {
-      const res = await apiFetch(`/admin/users/${userId}`, {
-        method: "PUT",
-        headers: getAuthHeaders(),
-        body: JSON.stringify({ isVerified: !currentStatus }),
-      });
-
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.message || "Failed to update verification status");
-      }
-
-      setUsers(users.map(u => u._id === userId ? { ...u, isVerified: !currentStatus } : u));
+      await updateVerification(userId, !currentStatus);
+      setUsers((current) => current.map(u => u._id === userId ? { ...u, isVerified: !currentStatus } : u));
       if (viewUser && viewUser._id === userId) {
         setViewUser((prev) => ({ ...prev, isVerified: !currentStatus }));
       }
@@ -152,6 +147,13 @@ export default function UsersPage() {
     return matchesSearch && matchesFilter;
   });
 
+  const bulk = useBulkApproval({
+    items: activeTab === "users" ? filteredUsers : [],
+    updateItem: (user, status) => updateVerification(user._id, status === "approved"),
+    refresh: fetchUsers,
+    disabled: loading || Boolean(error),
+  });
+
   return (
     <>
       <div className="mb-8 flex justify-between items-start">
@@ -171,7 +173,8 @@ export default function UsersPage() {
       {/* Tab Selection */}
       <div className="flex border-b border-slate-300 mb-6 gap-6">
         <button
-          onClick={() => setActiveTab("users")}
+          onClick={() => { bulk.clear(); setActiveTab("users"); }}
+          disabled={bulk.busy}
           className={`pb-3 text-sm font-semibold border-b-2 transition-all duration-200 ${activeTab === "users"
             ? "border-purple-500 text-purple-550 font-bold text-purple-500"
             : "border-transparent text-slate-600 hover:text-slate-800"
@@ -180,7 +183,8 @@ export default function UsersPage() {
           Registered Users ({users.filter(u => u.role !== "admin").length})
         </button>
         <button
-          onClick={() => setActiveTab("admins")}
+          onClick={() => { bulk.clear(); setActiveTab("admins"); }}
+          disabled={bulk.busy}
           className={`pb-3 text-sm font-semibold border-b-2 transition-all duration-200 ${activeTab === "admins"
             ? "border-purple-500 text-purple-550 font-bold text-purple-500"
             : "border-transparent text-slate-600 hover:text-slate-800"
@@ -198,7 +202,8 @@ export default function UsersPage() {
             type="text"
             placeholder="Search by name, email, or phone..."
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => { bulk.clear(); setSearch(e.target.value); }}
+            disabled={bulk.busy}
             className="w-full rounded-xl border border-slate-300 bg-slate-200/70 py-2.5 pl-11 pr-4 text-sm text-slate-900 placeholder-slate-500 focus:border-purple-500 focus:outline-none focus:ring-1 focus:ring-purple-500"
           />
         </div>
@@ -208,7 +213,8 @@ export default function UsersPage() {
             <input 
               type="checkbox" 
               checked={filterInactive} 
-              onChange={(e) => setFilterInactive(e.target.checked)}
+              onChange={(e) => { bulk.clear(); setFilterInactive(e.target.checked); }}
+              disabled={bulk.busy}
               className="rounded text-purple-600 focus:ring-purple-500 w-4 h-4 cursor-pointer"
             />
             Inactive &gt; 2 Months
@@ -217,7 +223,8 @@ export default function UsersPage() {
           <Filter className="h-5 w-5 text-slate-500 hidden sm:block" />
           <select
             value={filterPremium}
-            onChange={(e) => setFilterPremium(e.target.value)}
+            onChange={(e) => { bulk.clear(); setFilterPremium(e.target.value); }}
+            disabled={bulk.busy}
             className="rounded-xl border border-slate-300 bg-slate-200/70 px-4 py-2.5 text-sm text-slate-700 focus:border-purple-500 focus:outline-none"
           >
             <option value="all">All Tiers</option>
@@ -226,6 +233,8 @@ export default function UsersPage() {
           </select>
         </div>
       </div>
+
+      {activeTab === "users" && <BulkApprovalControls bulk={bulk} itemLabel="users" rejectNote="Verification will be removed from the selected users." />}
 
       {loading ? (
         <div className="flex h-[50vh] items-center justify-center">
@@ -243,6 +252,7 @@ export default function UsersPage() {
           <table className="w-full border-collapse text-left text-sm text-slate-700">
             <thead className="bg-slate-200/80 text-xs font-semibold uppercase tracking-wider text-slate-600 border-b border-slate-200">
               <tr>
+                {activeTab === "users" && <th scope="col" className="px-4 py-4"><span className="sr-only">Select users</span></th>}
                 <th className="px-6 py-4 whitespace-nowrap">Name / ID</th>
                 <th className="px-6 py-4 whitespace-nowrap">Gender & Age</th>
                 <th className="px-6 py-4 whitespace-nowrap">Mobile Number</th>
@@ -254,7 +264,7 @@ export default function UsersPage() {
             <tbody className="divide-y divide-slate-200">
               {filteredUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-6 py-10 text-center text-slate-500">
+                  <td colSpan={activeTab === "users" ? 7 : 6} className="px-6 py-10 text-center text-slate-500">
                     No user records match the search criteria.
                   </td>
                 </tr>
@@ -265,6 +275,7 @@ export default function UsersPage() {
                   const profilePhoto = getProfilePhoto(user);
                   return (
                     <tr key={user._id} className="hover:bg-purple-50 cursor-pointer transition-colors group" onClick={() => setViewUser(user)}>
+                      {activeTab === "users" && <td className="px-4 py-4"><input {...bulk.checkbox(user, `Select ${name}`)} /></td>}
                       <td className="px-6 py-4 whitespace-nowrap">
                         <div className="flex items-center gap-3">
                           <div className="h-10 w-10 shrink-0 overflow-hidden rounded-full border border-slate-200 bg-slate-100 flex items-center justify-center font-bold text-slate-600 text-sm shadow-xs">
@@ -346,6 +357,7 @@ export default function UsersPage() {
                       <td className="px-6 py-4 whitespace-nowrap">
                         <button
                           onClick={(e) => { e.stopPropagation(); toggleVerification(user._id, user.isVerified); }}
+                          disabled={bulk.busy}
                           className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold border transition-all duration-200 ${user.isVerified
                             ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20 hover:bg-emerald-500/20"
                             : "bg-white text-slate-600 border-slate-300 hover:text-slate-800"
@@ -375,6 +387,7 @@ export default function UsersPage() {
                           </button>
                           <button
                             onClick={(e) => { e.stopPropagation(); toggleVerification(user._id, user.isVerified); }}
+                            disabled={bulk.busy}
                             title={user.isVerified ? "Revoke Verification" : "Verify User"}
                             className={`p-1.5 rounded-lg border text-slate-600 hover:text-white transition-all ${user.isVerified ? "border-slate-300 hover:bg-slate-200" : "border-emerald-500/20 bg-emerald-500/5 hover:bg-emerald-500/10 text-emerald-400"
                               }`}
