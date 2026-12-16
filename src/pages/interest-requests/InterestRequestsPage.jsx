@@ -52,7 +52,7 @@ export default function InterestRequestsPage() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-6 pb-12">
-      <h1 className="text-2xl font-bold text-slate-900">Interest Requests</h1>
+      <h1 className="text-2xl font-bold text-slate-900">Free Member Settings</h1>
       {message && (
         <div
           role={message.type === "error" ? "alert" : "status"}
@@ -69,7 +69,7 @@ export default function InterestRequestsPage() {
       <section className="max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <header className="flex items-center gap-3 border-b border-slate-100 bg-slate-50 px-6 py-4">
           <div className="rounded-lg bg-purple-100 p-2 text-purple-600"><Heart className="h-5 w-5" /></div>
-          <h2 className="text-base font-semibold text-slate-900">Request Limit</h2>
+          <h2 className="text-base font-semibold text-slate-900">Interest Request Limit</h2>
         </header>
         <form onSubmit={saveLimit} className="space-y-4 p-6">
           <div>
