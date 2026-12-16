@@ -17,6 +17,11 @@ import { apiFetch, getAuthHeaders, getImageUrl, submitApproval } from "../../uti
 import { BulkApprovalControls, useBulkApproval } from "../../components/BulkApprovalControls";
 
 const defaultPhotoRejection = "Photo does not meet verification requirements.";
+const photoPlaceholder = "https://ui-avatars.com/api/?name=User+Photo&background=f1f5f9&color=64748b";
+const photoReference = (photo) => {
+  const candidates = photo && typeof photo === "object" ? [photo.url, photo.secure_url, photo.path] : [photo];
+  return candidates.find((value) => typeof value === "string" && value.trim() && value.trim() !== "[object Object]");
+};
 const photoItem = (userId, photoUrl) => ({ _id: JSON.stringify([userId, photoUrl]), userId, photoUrl });
 const reviewPhoto = ({ userId, photoUrl }, status, reason) => submitApproval(`/admin/photo-approvals/${userId}`, {
   photoUrl,
@@ -33,10 +38,10 @@ export default function ImageApprovalsPage() {
   const [searchTerm, setSearchTerm] = useState("");
   const [actionLoading, setActionLoading] = useState(null);
 
-  // Resilient fallback for failed image requests directly to standard placeholder
   const handleImageError = (e) => {
-    e.target.onerror = null;
-    e.target.src = "https://ui-avatars.com/api/?name=User+Photo&background=f1f5f9&color=64748b";
+    if (e.currentTarget.getAttribute("src") !== photoPlaceholder) {
+      e.currentTarget.src = photoPlaceholder;
+    }
   };
 
   const fetchUsersWithPhotos = async () => {
@@ -85,7 +90,7 @@ export default function ImageApprovalsPage() {
         prevUsers.map((u) => {
           if (u._id === userId) {
             const updatedPhotos = (u.profile?.photos || []).map((p) => {
-              const pUrl = typeof p === "object" ? p.url : p;
+              const pUrl = photoReference(p);
               if (pUrl === photoUrl) {
                 return {
                   ...(typeof p === "object" ? p : { url: p }),
@@ -172,8 +177,8 @@ export default function ImageApprovalsPage() {
     .filter(Boolean);
 
   const visiblePhotos = filteredUsers.flatMap((user) => user.filteredPhotos.flatMap((photo) => {
-    const url = typeof photo === "object" ? photo.url : photo;
-    return typeof url === "string" && url && url !== "[object Object]" ? [photoItem(user._id, url)] : [];
+    const url = photoReference(photo);
+    return url ? [photoItem(user._id, url)] : [];
   }));
   const bulk = useBulkApproval({
     items: [...new Map(visiblePhotos.map((item) => [item._id, item])).values()],
@@ -365,9 +370,9 @@ export default function ImageApprovalsPage() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     {photos.map((photo, index) => {
                       const isObject = typeof photo === "object" && photo !== null;
-                      const photoUrl = isObject ? photo.url : photo;
+                      const photoUrl = photoReference(photo);
 
-                      if (!photoUrl || typeof photoUrl !== "string" || photoUrl === "[object Object]") {
+                      if (!photoUrl) {
                         return null;
                       }
 
@@ -385,7 +390,8 @@ export default function ImageApprovalsPage() {
 
                       const item = photoItem(user._id, photoUrl);
                       const isActionBusy = actionLoading === item._id;
-                      const resolvedUrl = getImageUrl(photoUrl);
+                      const previewPath = photoUrl.trim();
+                      const resolvedUrl = previewPath.startsWith("//") ? previewPath : getImageUrl(previewPath);
 
                       return (
                         <div key={index} className="flex flex-col gap-2 group relative w-full">
